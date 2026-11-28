@@ -102,7 +102,6 @@ and, after a change, whether it was applied at once or needs a restart. At the b
 | Display | Display | Window, Full Screen (default) | at once (F11 also switches it, for this run) |
 | | Resolution Scale | 1x (640 x 480), 1.5x, 2x, 3x (default), 4x | at once |
 | | Picture | Fit (4:3, bars at the sides, default), Fill (stretched over the window) | after a restart |
-| | Frame Rate | Original (the game's own pace, default), 60 fps | after a restart |
 | Graphics | Anti-Aliasing | On (FXAA, default), Off | at once |
 | | Anisotropic Filtering | Off-16x (16x default) | at once |
 | | Effects | Bloom (default), Bloom + Ambient Occlusion, Off | at once |
