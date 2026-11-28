@@ -331,7 +331,7 @@ of green in the strip left of the panel.
 | Row | How proven | Evidence | Verdict |
 |---|---|---|---|
 | Display | live Window -> Full Screen -> Window | `[metal] drawable 3456x2234`, then `3456x2104` (from 2560x1440) | works |
-| Resolution Scale | live (shared with HP1's run) | `[MTL] rendering at 2x` / `3x` | works |
+| Resolution Scale | live 3x -> 2x -> 1.5x -> 3x | `[MTL] rendering at 2x`, `1.5x`, `3x`; full-frame PSNR against the 3x shot 33.1 dB (2x), 32.7 dB (1.5x), 37.0 dB back at 3x | works |
 | Picture | A/B at launch, Whomping Willow | **Was wrong:** Fit showed the 4:3 picture stretched to 16:9 (the button circles wide); now 4:3 with bars, Fill stretched | fixed, works |
 | Frame Rate | `HPCOS_FPS=60` vs Original, `RECOMP_FPS_LOG=1` | Original already 60.0 fps after the logos (59.9-60.0 in the intro); at "60" the interval rewrite never fired: the title asks for every vblank | **hidden** (did nothing) |
 | Anti-Aliasing | live On/Off x3 | edge 0.896 (On) / 1.053 (Off), lower part 1.268 / 1.540, the same in all three pairs | works |
