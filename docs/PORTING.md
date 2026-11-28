@@ -320,6 +320,37 @@ GoF found two renderer bugs in the shared Metal backend and backported lifter, d
 - Verified: `tools/smoke.sh 75` OK; `HPCOS_WARP=12:0 HPCOS_FF_AUTO=1 RECOMP_PAD_PRESS=0x1010,2500,200` 120 s at the Whomping
   Willow, 0 wild calls.
 
+## 3j. Overlay audit (2026-11-28)
+
+Every row of the settings overlay, proven in the running game (dev build, M1 Pro, 2560x1440 window), in a throwaway HOME
+and game copy, the method of hp1-xbox-port's PORTING 3g: rows changed live with `NFSU2_OVERLAY_SCRIPT` or set at launch,
+shots of the presented frame (`NFSU2_OVERLAY_SHOT`), sound from `RECOMP_AUDIO_DUMP`. Most shots: the Whomping Willow
+(`HPCOS_WARP=12:0`) with the game's pause menu up, so the scene stands still under the overlay; "edge" is the mean |dx|
+of green in the strip left of the panel.
+
+| Row | How proven | Evidence | Verdict |
+|---|---|---|---|
+| Display | live Window -> Full Screen -> Window | `[metal] drawable 3456x2234`, then `3456x2104` (from 2560x1440) | works |
+| Resolution Scale | live (shared with HP1's run) | `[MTL] rendering at 2x` / `3x` | works |
+| Picture | A/B at launch, Whomping Willow | **Was wrong:** Fit showed the 4:3 picture stretched to 16:9 (the button circles wide); now 4:3 with bars, Fill stretched | fixed, works |
+| Frame Rate | `HPCOS_FPS=60` vs Original, `RECOMP_FPS_LOG=1` | Original already 60.0 fps after the logos (59.9-60.0 in the intro); at "60" the interval rewrite never fired: the title asks for every vblank | **hidden** (did nothing) |
+| Anti-Aliasing | live On/Off x3 | edge 0.896 (On) / 1.053 (Off), lower part 1.268 / 1.540, the same in all three pairs | works |
+| Anisotropic Filtering | live 16x/Off x2, at 3x | edge 0.891 / 0.800, lower part 1.264 / 1.110, repeatable | works |
+| Effects | live Bloom -> AO -> Off, x2 | `[post] ... ambient occlusion on` / `bloom 0.00`; luma 13.42 -> 11.60 (AO); Bloom vs Off equal in this dark scene (no bright lights) | works (AO shown; bloom by log) |
+| Gamma | live Original/Modern/Warm x2 | `[post] gamma modern` / `warm`; luma 13.41 / 17.07 / 10.09, repeatable | works |
+| Master Volume | live 100 -> 0 -> 100 % in the level | output RMS 900-1600, falling to 0 for 2.5 s, back to 700-1300 | works |
+| Vibration | `RECOMP_RUMBLE_TRACE=1` | XInputSetState (`sub_001774A7`) sends the game's rumble through `usb_gamepad_output` (the row's scale) to `SDL_GameControllerRumble`; the game rumbles when Harry is hit, not reached by script | proven to SDL by code; motors not tried |
+| Keyboard as Controller | launch with no pad | `[keyboard] on: ...` (virtual pad on port 0) | kept; keys into the game need a person |
+| Skip Logo Movies | `HPCOS_SKIP_LOGOS=1` | `[movie] skipped D:\ea_logo_english.xmv`, `warner.xmv (Skip Logo Movies)`; `hpengx.xmv` (the intro) still plays | works |
+| Skip Cutscenes | default On, New Game with Start pulses | `[skip] cutscene fast-forward on` / `off` around each intro cutscene | works |
+| Performance Overlay | live On, menu closed; Off | box top left `59` fps `25` ms; gone after Off | works |
+| Logs | live Open (a `logs/` folder next to the run's `player/`) | Finder opened the window "logs" | works |
+| settings.ini | Anisotropic Filtering set to 8x, restart | next start `[overlay] settings: ... aniso=8 ...` | works |
+
+Found and fixed:
+- **Picture Fit stretched the picture to 16:9**, as in HP1: `engine/src/main.c` now defaults `RECOMP_WIDESCREEN=0`.
+- **Frame Rate removed:** the row could not change anything. `HPCOS_FPS=60` stays as a test switch.
+
 ## 4. Port features
 
 - **Settings menu** (the NFS ports' overlay): this game's rows in `engine/src/overlay/`. Pages: Display, Graphics, Audio, Input,
