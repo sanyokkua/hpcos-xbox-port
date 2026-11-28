@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 (2026-11-28)
+
+- Fixed the picture being stretched wider than the game draws it: with Picture set to Fit you now see the game's 4:3
+  picture with bars at the sides.
+- Removed the Frame Rate setting from the settings menu: the game already runs at 60 fps, so it changed nothing.
+- Installed an earlier version? Open the new installer and choose **Rebuild**: it does not ask for the disc again, and your
+  saves and settings stay.
+
 ## 0.1.2 (2026-11-26)
 
 - Full screen from the first frame: the picture is laid out in the size of the frame it is drawn into, so the first frames
