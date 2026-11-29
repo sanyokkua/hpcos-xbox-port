@@ -55,6 +55,8 @@ typedef struct APUMixerVoice {
 /* APU frames processed in the last second (1500 = real time) and the frame
  * thread's busy share of it. */
 int   mcpx_apu_frames_per_second(void);
+/* hpcos-xbox-port: a cutscene fast-forward starts (1) / ends (0); see apu_vp.c */
+void  mcpx_apu_fast_forward(int on);
 float mcpx_apu_utilization(void);
 
 /* Allocate a mixer voice slot. Returns slot index or -1 if full. */

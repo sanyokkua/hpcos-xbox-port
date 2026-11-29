@@ -351,13 +351,37 @@ Found and fixed:
 - **Picture Fit stretched the picture to 16:9**, as in HP1: `engine/src/main.c` now defaults `RECOMP_WIDESCREEN=0`.
 - **Frame Rate removed:** the row could not change anything. `HPCOS_FPS=60` stays as a test switch.
 
+## 3k. A skipped cutscene's sound played on (2026-11-29)
+
+**Symptom:** after Skip Cutscenes the picture is back in the game, but the cutscene's speech goes on for several seconds.
+
+**Cause** (found with `RECOMP_APU_VOICE_LOG=1`, a voice's on and end times, and the `[skip] <ms>` stamps): the skip runs
+the game's logic about 30x (no render, no Swap), but the vblank and the APU only 6x (`FF_SCALE`; at 10x and above the
+timer thread starves the game). The cutscene's script does not wait for its lines, so it reaches its end while the lines it
+started are part-played: 4 one-shot voices were still on 0.8 to 10.7 s after the skip ended (New Game, the Burrow's intro,
+two parts). Muting the output during the skip only hid their first part.
+
+**Fix:** a voice switched on while a fast-forward runs carries that fast-forward's number
+(`engine/xboxrecomp/src/apu/apu_vp.c`, `mcpx_apu_fast_forward`, called from `ff_set`). When the skip ends, the next APU
+frame ends those still playing, as a buffer that reaches its end does (`voice_off`: DirectSound sees a finished buffer).
+Streams (music) and looping buffers stay, and so does every sound started after the skip. The game has no skip of its own
+to call (the press is hidden from it; HP-COS and HP2-Recompiled also fast-forward). `[APU] fast-forward over: N sounds it
+started ended` in the log. Off: `RECOMP_FF_END_VOICES=0`.
+
+**Check** (`HPCOS_FF_AUTO=1 RECOMP_PAD_PRESS=0x10,2500,200`, 100 s, A/B with the switch): voice log, off: 4 voices on
+0.8-10.7 s after the skip; on: all 5 ended within 1 ms of it, 72 voices started after it either way. Output PCM
+(`RECOMP_AUDIO_DUMP`), RMS per second after the skip: off 1,400-2,300 for 9 s, on 225-900 from the first second (the
+Burrow's ambience, which the off run falls back to after 9 s). Skipping itself unchanged (same `[skip]` on/off pairs, the
+game plays on). `tools/stubcheck.py` 0 real code, `tools/smoke.sh 75` OK.
+
 ## 4. Port features
 
 - **Settings menu** (the NFS ports' overlay): this game's rows in `engine/src/overlay/`. Pages: Display, Graphics, Audio, Input,
   Tweaks, Advanced.
 - **Skip Logo Movies** (the logo skip of HP-COS): off by default.
 - **Skip Cutscenes** (the design of HP2-Recompiled): on by default. Press Start or Back in a cutscene and it runs to its end
-  in a few seconds (about 30x), muted, the picture updated 4 times a second. Nothing is left out. See 3b, item 4.
+  in a few seconds (about 30x), muted, the picture updated 4 times a second; the sounds it started end with it (3k).
+  Nothing is left out. See 3b, item 4.
 - **Controller:** XInput functions at the addresses from HP-COS, with the direct design of HP-PS-Xbox-Recomp, fed from the
   runtime's pad report (so the keyboard, scripted input and the menu's neutral pad still apply). A radial stick dead zone
   (`engine/xboxrecomp/src/input/stick_deadzone.h`).
@@ -393,6 +417,7 @@ Debug switches added for this game:
 | `HPCOS_PAD_REPLAY=<log>,<t0>,<offset>` | replay the pad reports of a play log (`HPCOS_PAD_LOG=1`) |
 | `HPCOS_REPLAY_AT_WARP=1` | start the replay's clock once the warped level is in play |
 | `HPCOS_FF_AUTO=1` | skip every cutscene as it starts |
+| `RECOMP_FF_END_VOICES=0` | a skipped cutscene's sounds play on after the skip (3k) |
 
 ## Verification
 

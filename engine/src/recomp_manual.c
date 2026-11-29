@@ -654,7 +654,10 @@ void sub_00042FF0(void)
  * set as a cutscene takes the camera) runs it to its own end as fast as the
  * CPU allows (~30x): the title's frame loop renders and swaps only every
  * 250 ms (sub_00035190 / sub_00134D70 below), the vblank and the APU's clock
- * run FF_SCALE x, the sound is muted. Nothing is left out of the story:
+ * run FF_SCALE x, the sound is muted, and the sounds it started that are still
+ * playing when it ends are ended with it (apu_vp.c, mcpx_apu_fast_forward: the
+ * APU runs only FF_SCALE x, so lines of speech would play on over the game for
+ * up to ~15 s). Nothing is left out of the story:
  * scripts, speech and camera run as they would, only faster, so whatever the
  * cutscene sets up is set up. It stops at the first pass out of mode 7 and goes
  * on by itself into a next part that starts within 2.5 s. The press that
@@ -665,6 +668,7 @@ void sub_00042FF0(void)
 #define FF_SCALE 6       /* the vblank's and the APU's speed-up (above ~10x the timer thread starves the game) */
 extern volatile int xbox_vblank_turbo, nv2a_mtl_turbo;
 extern void xa2_set_mute(int on);
+extern void mcpx_apu_fast_forward(int on);
 static volatile int s_ff;
 static uint64_t ff_now_ms(void)
 {
@@ -695,7 +699,8 @@ static void ff_set(int on)
     }
     nv2a_mtl_turbo = on ? 2 : 0;    /* 2: every frame drawn, only those with the 3D pass shown */
     xa2_set_mute(on);
-    fprintf(stderr, "[skip] cutscene fast-forward %s\n", on ? "on" : "off");
+    mcpx_apu_fast_forward(on);              /* its sounds end with it (apu_vp.c) */
+    fprintf(stderr, "[skip] %llu ms cutscene fast-forward %s\n", (unsigned long long)ff_now_ms(), on ? "on" : "off");
 }
 /* Dev: HPCOS_WARP=<level>[:start] loads that level once, 3 s into play (camera mode 0),
  * the way the pause menu's debug level selector does (HP-COS's trainer, 0x4F268:

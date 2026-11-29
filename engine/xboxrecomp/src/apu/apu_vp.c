@@ -141,6 +141,45 @@ static int vlog_on(void)
  * Voice off / lock
  * ============================================================ */
 
+/* hpcos-xbox-port: a cutscene fast-forward runs the game's logic ~30x but the
+ * APU only 6x (above ~10x the timer thread starves the game), so a line of
+ * speech or a sound the cutscene started is still part-played when the
+ * cutscene is over, and plays on (up to ~15 s) over the game. Voices switched
+ * on while a fast-forward runs carry its number; when it ends, those still
+ * playing a one-shot buffer are ended as at their buffer's end (voice_off:
+ * DirectSound sees a buffer that finished). Streams (music) and looping
+ * buffers are left alone. RECOMP_FF_END_VOICES=0 turns it off. */
+static volatile int s_ff_on, s_ff_gen, s_ff_end_gen;
+static int s_ff_ended;                     /* frame thread only */
+static uint16_t s_voice_ff_gen[MCPX_HW_MAX_VOICES];
+
+void mcpx_apu_fast_forward(int on)
+{
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *e = getenv("RECOMP_FF_END_VOICES");
+        enabled = !(e && *e == '0');
+    }
+    if (on) {
+        s_ff_gen = s_ff_gen % 65535 + 1;    /* 1..65535: 0 is "not started in one" */
+        s_ff_on = 1;
+    } else {
+        s_ff_on = 0;
+        if (enabled) s_ff_end_gen = s_ff_gen;
+    }
+}
+
+static void voice_off(MCPXAPUState *d, uint16_t v);
+static bool voice_ends_with_fast_forward(MCPXAPUState *d, uint16_t v, int gen)
+{
+    if (!gen || s_voice_ff_gen[v] != gen) return false;
+    if (voice_get_mask(d, v, NV_PAVS_VOICE_CFG_FMT, NV_PAVS_VOICE_CFG_FMT_DATA_TYPE))
+        return false;                       /* a stream */
+    if (voice_get_mask(d, v, NV_PAVS_VOICE_CFG_FMT, NV_PAVS_VOICE_CFG_FMT_LOOP))
+        return false;
+    return true;
+}
+
 static void voice_off(MCPXAPUState *d, uint16_t v)
 {
     voice_set_mask(d, v, NV_PAVS_VOICE_PAR_STATE,
@@ -228,6 +267,7 @@ static void fe_method(MCPXAPUState *d, uint32_t method, uint32_t argument)
 
         bool locked = is_voice_locked(d, (uint16_t)selected_handle);
         if (!locked) voice_lock(d, (uint16_t)selected_handle, true);
+        s_voice_ff_gen[selected_handle] = s_ff_on ? (uint16_t)s_ff_gen : 0;
 
         list = GET_MASK(d->regs[NV_PAPU_FEAV], NV_PAPU_FEAV_LST);
         if (list != NV1BA0_PIO_SET_ANTECEDENT_VOICE_LIST_INHERIT) {
@@ -1461,6 +1501,8 @@ void mcpx_apu_vp_frame(MCPXAPUState *d,
 {
     memset(d->vp.sample_buf, 0, sizeof(d->vp.sample_buf));
     g_vp_voices_now = 0;
+    int end_gen = s_ff_end_gen;             /* a fast-forward just ended: its voices end */
+    if (end_gen) s_ff_end_gen = 0;
 
     for (int list = 0; list < 3; list++) {
         hwaddr top, current, next;
@@ -1483,6 +1525,10 @@ void mcpx_apu_vp_frame(MCPXAPUState *d,
             if (!voice_get_mask(d, v, NV_PAVS_VOICE_PAR_STATE,
                                 NV_PAVS_VOICE_PAR_STATE_ACTIVE_VOICE)) {
                 fe_method(d, SE2FE_IDLE_VOICE, v);
+            } else if (voice_ends_with_fast_forward(d, v, end_gen)) {
+                VLOG("v%03X ended with the fast-forward\n", (unsigned long)GetTickCount(), (unsigned)v);
+                voice_off(d, v);
+                s_ff_ended++;
             } else {
                 /* Process voice directly (single-threaded) */
                 voice_process(d, mixbins, d->vp.sample_buf, v, list);
@@ -1490,6 +1536,11 @@ void mcpx_apu_vp_frame(MCPXAPUState *d,
             }
             d->regs[current] = d->regs[next];
         }
+    }
+    if (end_gen && s_ff_ended) {
+        fprintf(stderr, "[APU] fast-forward over: %d sound%s it started ended\n",
+                s_ff_ended, s_ff_ended == 1 ? "" : "s");
+        s_ff_ended = 0;
     }
     if (g_vp_voices_now > g_vp_voices_max)
         g_vp_voices_max = g_vp_voices_now;
