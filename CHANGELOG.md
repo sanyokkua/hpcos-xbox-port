@@ -3,6 +3,7 @@
 ## 0.1.4 (2026-11-29)
 
 - Fixed a skipped cutscene's speech playing on after the skip.
+- Fixed **Rebuild** in the installer asking for the disc image again: it now finds the game files it imported before.
 - Installed an earlier version? Open the new installer and choose **Rebuild**: it does not ask for the disc again, and your
   saves and settings stay.
 

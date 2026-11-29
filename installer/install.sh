@@ -49,7 +49,7 @@ fi
 bash "$KIT/clt.sh" "$PROG" || fail "Apple's Command Line Tools are needed to build the game. In Terminal: xcode-select --install"
 
 # 2. the disc
-installed() { [ -d "$GAME/resource" ] && /usr/bin/python3 -I "$KIT/mac/xbe_check.py" "$GAME/default.xbe"; }
+installed() { [ -d "$GAME/EASound" ] && /usr/bin/python3 -I "$KIT/mac/xbe_check.py" "$GAME/default.xbe"; }
 if ! installed; then
   ISO="${HPCOS_IMPORT_ISO:-}"
   if [ -z "$ISO" ]; then
