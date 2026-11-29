@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 (2026-11-29)
+
+- Fixed a skipped cutscene's speech playing on after the skip.
+- Installed an earlier version? Open the new installer and choose **Rebuild**: it does not ask for the disc again, and your
+  saves and settings stay.
+
 ## 0.1.3 (2026-11-28)
 
 - Fixed the picture being stretched wider than the game draws it: with Picture set to Fit you now see the game's 4:3
