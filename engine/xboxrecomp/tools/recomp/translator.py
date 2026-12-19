@@ -1131,9 +1131,9 @@ class FunctionTranslator:
                 }
 
     @staticmethod
-    def _indexed_jump_tables(instructions):
-        """Table VAs of `jmp [reg*4 + table]` dispatches (no base register)."""
-        tables = set()
+    def _indexed_jumps(instructions):
+        """`jmp [reg*4 + table]` dispatches (no base register): insn list."""
+        jumps = []
         for insn in instructions:
             if (insn.mnemonic != "jmp" or insn.jump_target is not None
                     or not insn.operands or insn.operands[0].type != "mem"):
@@ -1142,8 +1142,70 @@ class FunctionTranslator:
             if (operand.mem_index and not operand.mem_base
                     and operand.mem_scale == 4 and operand.mem_seg != "fs"
                     and operand.mem_disp):
-                tables.add(operand.mem_disp)
-        return tables
+                jumps.append(insn)
+        return jumps
+
+    def _switch_bound(self, by_end, jump):
+        """Entries the dispatch's own range check allows, or None.
+
+        Walks back from the jump through straight-line code: an optional
+        `movzx idx, byte [reg + map]` (a byte map: the bound is its largest
+        byte plus one), a `ja`/`jae` and the `cmp reg, K` before it.
+        """
+        index = jump.operands[0].mem_index
+        byte_map = None
+        branch = None
+        insn = by_end.get(jump.address)
+        for _ in range(8):
+            if insn is None or insn.is_terminator or insn.is_call:
+                return None
+            ops = insn.operands
+            if (insn.mnemonic == "movzx" and len(ops) == 2 and byte_map is None
+                    and branch is None and ops[0].type == "reg"
+                    and ops[0].reg == index and ops[1].type == "mem"
+                    and ops[1].mem_size == 1 and ops[1].mem_disp
+                    and bool(ops[1].mem_base) != bool(ops[1].mem_index)):
+                byte_map = ops[1].mem_disp
+                index = ops[1].mem_base or ops[1].mem_index
+            elif insn.mnemonic in ("ja", "jae") and branch is None:
+                branch = insn.mnemonic
+            elif insn.is_cond_jump:
+                return None
+            elif (insn.mnemonic == "cmp" and branch is not None
+                    and len(ops) == 2 and ops[0].type == "reg"
+                    and ops[0].reg == index and ops[1].type == "imm"):
+                count = ops[1].imm + (1 if branch == "ja" else 0)
+                if not 0 < count <= 4096:
+                    return None
+                if byte_map is None:
+                    return count
+                offset = va_to_file_offset(byte_map)
+                if offset is None or offset + count > len(self.xbe_data):
+                    return None
+                return max(self.xbe_data[offset:offset + count]) + 1
+            elif insn.regs_written and index in insn.regs_written:
+                return None
+            insn = by_end.get(insn.address)
+        return None
+
+    def _read_switch_arms(self, table, lower, upper, count, limit):
+        """Arms of a table: `count` slots when the range check gives one (all
+        must land in [lower, upper), else None), otherwise the slots up to the
+        first that does not (slot 0 may be an unused zero)."""
+        targets = []
+        slots = count if count is not None else (limit - table) // 4
+        for slot in range(max(slots, 0)):
+            offset = va_to_file_offset(table + 4 * slot)
+            if offset is None or offset + 4 > len(self.xbe_data):
+                return None if count is not None else targets
+            target = struct.unpack_from('<I', self.xbe_data, offset)[0]
+            if lower <= target < upper:
+                targets.append(target)
+            elif count is not None:
+                return None
+            elif not (slot == 0 and target == 0):
+                break
+        return targets
 
     def discover_switch_extents(self):
         """Extend a dispatcher over the switch arms past its detected end.
@@ -1158,10 +1220,15 @@ class FunctionTranslator:
 
         For each table placed after the dispatcher's end in the same code
         section, decode the code reachable from its arms, up to the table, and
-        lift it as part of the dispatcher. Other entries keep their own bodies:
-        nothing is removed. Fails closed (the function is unchanged) when an
-        arm or a branch lands on an address the decode did not produce, or the
-        decoded arms run into the table. Returns the extended starts.
+        lift it as part of the dispatcher, with an exact table census: the
+        dispatch's own range check bounds each table when it has one. An arm
+        that is a manual or protected entry, or another function's real start
+        (not an alias), keeps its own body and is reached through the indirect
+        tail, so a replacement still applies. Nothing is removed. Fails closed
+        (the function is unchanged) when an arm or a branch lands on an
+        address the decode did not produce, decodes overlap, the arms run into
+        the table, or the code reaches a protected entry. Returns the extended
+        starts.
 
         Run after discover_cfg_ownership and before
         discover_jump_table_entries.
@@ -1183,48 +1250,120 @@ class FunctionTranslator:
             if not raw_bytes:
                 continue
             linear = self.disasm.disassemble_function(raw_bytes, start, end)
-            tables = sorted(table for table in self._indexed_jump_tables(linear)
-                            if end <= table < section_end)
-            if not tables:
+            jumps = [j for j in self._indexed_jumps(linear)
+                     if end <= j.operands[0].mem_disp < section_end]
+            if not jumps:
                 continue
-            arms = set()
-            for index, table in enumerate(tables):
-                limit = min(table + 4 * 256, section_end,
-                            *tables[index + 1:index + 2])
-                arms.update(target for target in
-                            self._read_bounded_jump_table(table, start, limit)
-                            if target >= end)
-            if not arms:
+            tables = sorted({j.operands[0].mem_disp for j in jumps})
+            by_end = {insn.end_address: insn for insn in linear}
+            census = {}
+            for jump in jumps:
+                table = jump.operands[0].mem_disp
+                following = [t for t in tables if t > table]
+                limit = min([table + 4 * 256, section_end] + following[:1])
+                arms = self._read_switch_arms(
+                    table, start, table,
+                    self._switch_bound(by_end, jump), limit)
+                if arms:
+                    census[table] = arms
+            if not any(t >= end for arms in census.values() for t in arms):
                 continue
             body, _ = self.decode_function(start, end)
             if not body:
                 continue
-            recovered = self._decode_switch_tail(start, end, tables[-1],
-                                                 body, arms)
+            recovered = self._decode_switch_tail(
+                start, end, tables[-1], body, census)
             if recovered is None:
                 continue
+            instructions, census = recovered
             self._recovered_cfg[start] = {
-                "end": max(insn.end_address for insn in recovered),
-                "instructions": recovered,
-                # None: the lifter reads each table against the new extent.
-                "jump_tables": None,
+                "end": max(insn.end_address for insn in instructions),
+                "instructions": instructions,
+                "jump_tables": self._full_census(
+                    start, end, instructions, census),
             }
             extended.add(start)
         self.switch_extent_starts |= extended
         return extended
 
-    def _decode_switch_tail(self, start, end, upper, body, arms):
-        """Body plus the code reachable from `arms` in [end, upper), or None."""
-        # The body's last instruction runs on into the tail when it neither
-        # leaves nor pads: the tail must then start where it ends.
+    def _own_entries(self, start, lower, upper):
+        """Entries in [lower, upper) that keep their own body: manual or
+        protected entries and other functions' real starts (not aliases)."""
+        own = {addr for addr in self.protected_function_starts
+               if lower <= addr < upper}
+        for addr, info in self.func_db.items():
+            if (addr != start and lower <= addr < upper
+                    and info.get("detection_method") != "tail_jump_alias"
+                    and self._is_strong_entry(info, addr)):
+                own.add(addr)
+        return own
+
+    def _full_census(self, start, end, instructions, census):
+        """Targets for every memory-indirect jmp of the widened body.
+
+        The widened tables use their bounded arms; any other jump keeps what
+        the lifter reads for it against the original extent, so the census
+        changes nothing but the widened switches.
+        """
+        full = {}
+        saved = (self.lifter.func_start, self.lifter.func_end,
+                 self.lifter.jump_table_targets)
+        self.lifter.func_start, self.lifter.func_end = start, end
+        self.lifter.jump_table_targets = {}
+        try:
+            for insn in instructions:
+                if (insn.mnemonic != "jmp" or insn.jump_target is not None
+                        or not insn.operands
+                        or insn.operands[0].type != "mem"):
+                    continue
+                table = insn.operands[0].mem_disp
+                if table in census:
+                    full[table] = list(census[table])
+                elif table:
+                    full[table] = self.lifter._analyze_switch_table(
+                        insn.operands)
+        finally:
+            (self.lifter.func_start, self.lifter.func_end,
+             self.lifter.jump_table_targets) = saved
+        return full
+
+    def _decode_switch_tail(self, start, end, upper, body, census):
+        """Body plus the code reachable from the census arms in [end, upper),
+        and the census for every table the result dispatches through, or None.
+        """
+        own = self._own_entries(start, end, upper)
+        protected = {a for a in self.protected_function_starts
+                     if end <= a < upper}
+        # The body's last instruction runs on into the tail unless it leaves,
+        # traps, or is padding nothing reaches.
         last = body[-1]
-        entries = set(arms)
-        falls_through = not (last.is_terminator
-                             or last.mnemonic in ("int3", "nop"))
-        if falls_through:
-            entries.add(last.end_address)
+        index = len(body) - 1
+        while index >= 0 and (body[index].mnemonic == "nop"
+                              or self._is_multi_byte_nop(body[index])):
+            index -= 1
+        padding_start = body[index + 1].address if index + 1 < len(body) \
+            else end
+        reached = any(insn.is_branch and insn.jump_target is not None
+                      and padding_start <= insn.jump_target < end
+                      for insn in body)
+        before = body[index] if index >= 0 else None
+        if last.is_terminator or last.mnemonic == "int3":
+            falls_through = False
+        elif padding_start < end:      # trailing nops
+            falls_through = reached or (
+                before is not None and not before.is_terminator
+                and before.mnemonic != "int3")
+        else:
+            falls_through = True
+
+        census = {t: [a for a in arms] for t, arms in census.items()}
+        entries = set()
         tail = []
         while True:
+            entries.update(a for arms in census.values() for a in arms
+                           if end <= a < upper and a not in own)
+            if falls_through:
+                entries.add(last.end_address)
             entries.update(
                 insn.jump_target for insn in body + tail
                 if insn.is_branch and insn.jump_target is not None
@@ -1233,23 +1372,43 @@ class FunctionTranslator:
             if not raw_tail:
                 return None
             tail = self.disasm.disassemble_cfg(raw_tail, end, upper, entries)
-            decoded = {insn.address for insn in body + tail}
-            # Arms of a further table met in the tail belong here too.
-            more = set()
-            for table in self._indexed_jump_tables(tail):
-                if end <= table < upper:
-                    more.update(self._read_bounded_jump_table(
-                        table, start, table + 4 * 256))
-            more = {t for t in more if end <= t < upper} - entries
-            if not more:
+            # A dispatch met in the tail: its arms (wherever its table is)
+            # belong to this body too.
+            by_end = {insn.end_address: insn for insn in body + tail}
+            grown = False
+            for jump in self._indexed_jumps(tail):
+                table = jump.operands[0].mem_disp
+                if table in census:
+                    continue
+                arms = self._read_switch_arms(
+                    table, start, upper, self._switch_bound(by_end, jump),
+                    table + 4 * 256)
+                if arms is None or len(arms) < 2:
+                    return None
+                census[table] = arms
+                grown = True
+            if not grown and entries >= {
+                    insn.jump_target for insn in tail
+                    if insn.is_branch and insn.jump_target is not None
+                    and end <= insn.jump_target < upper}:
                 break
-            entries |= more
 
-        if not tail or not arms <= decoded:
+        # The census drops arms that keep their own body; those dispatch
+        # through the indirect tail to it.
+        census = {t: [a for a in arms if a not in own]
+                  for t, arms in census.items()}
+        merged = sorted(body + tail, key=lambda insn: insn.address)
+        decoded = {insn.address for insn in merged}
+        if not tail or protected & decoded:
+            return None
+        for previous, insn in zip(merged, merged[1:]):
+            if insn.address < previous.end_address:
+                return None     # overlapping decodes: one of them is data
+        if any(a not in decoded for arms in census.values() for a in arms):
             return None
         # A branch from the arms back into the body, or from either into the
         # tail, needs a label: a missing one would silently drop the jump.
-        for insn in body + tail:
+        for insn in merged:
             lower = start if insn.address >= end else end
             if (insn.is_branch and insn.jump_target is not None
                     and lower <= insn.jump_target < upper
@@ -1261,7 +1420,7 @@ class FunctionTranslator:
                                               "iretd")
                     and insn.end_address not in decoded):
                 return None     # runs into the table or undecodable bytes
-        return body + tail
+        return merged, census
 
     def discover_jump_table_entries(self):
         """Give a callable entry to each switch arm the lifter cannot inline.

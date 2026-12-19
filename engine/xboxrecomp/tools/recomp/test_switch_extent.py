@@ -133,9 +133,115 @@ def test_arm_running_into_the_table_fails_closed():
     print("ok  arm_running_into_the_table_fails_closed")
 
 
+def _blank():
+    return bytearray(b"\xCC" * 0x200)
+
+
+def _put(image, va, data):
+    image[va - BASE:va - BASE + len(data)] = data
+
+
+def _words(*values):
+    return b"".join(v.to_bytes(4, "little") for v in values)
+
+
+def _dispatch(image, default, table):
+    """cmp eax, 1; ja default; jmp [eax*4 + table]: ends at BASE + 0x0C."""
+    _put(image, BASE, b"\x83\xF8\x01\x77" + bytes([default - (BASE + 5)])
+         + b"\xFF\x24\x85" + table.to_bytes(4, "little"))
+
+
+def test_range_check_bounds_the_table():
+    # A 2-entry table followed by a word equal to ARM0 + 1. Read without its
+    # bound, the word became a third arm whose decode overlaps ARM0's mov, and
+    # case 0 fell through into it.
+    arm0, arm1, default, table = BASE + 0x0C, BASE + 0x12, BASE + 0x15, BASE + 0x18
+    image = _blank()
+    _dispatch(image, default, table)
+    _put(image, arm0, bytes.fromhex("b840c39090" "c3"))  # mov eax, 0x9090C340; ret
+    _put(image, arm1, bytes.fromhex("31c0c3"))
+    _put(image, default, b"\xC3")
+    _put(image, table, _words(arm0, arm1, arm0 + 1))
+    translator = _translator(bytes(image),
+                             {BASE: _entry(BASE, arm0, "call_target")})
+    code = _lift(translator)
+    assert "switch: 2 entries" in code, code
+    assert f"loc_{arm0 + 1:08X}" not in code, code
+    print("ok  range_check_bounds_the_table")
+
+
+def test_nested_switch_through_rdata_keeps_its_arms():
+    # ARM1 dispatches again through a table in .rdata; both of its targets
+    # are in the recovered tail and need labels there.
+    arm0, arm1 = BASE + 0x0C, BASE + 0x0D
+    n1, n2, ret, default, table = (BASE + 0x14, BASE + 0x17, BASE + 0x19,
+                                   BASE + 0x1A, BASE + 0x1C)
+    image = _blank()
+    _dispatch(image, default, table)
+    _put(image, arm0, b"\xC3")
+    _put(image, arm1, b"\xFF\x24\x8D" + DATA.to_bytes(4, "little"))
+    _put(image, n1, b"\x40\xEB\x02")                  # inc eax; jmp ret
+    _put(image, n2, b"\x48\xC3")
+    _put(image, ret, b"\xC3")
+    _put(image, default, b"\xC3")
+    _put(image, table, _words(arm0, arm1))
+    _put(image, DATA, _words(n1, n2))
+    translator = _translator(bytes(image),
+                             {BASE: _entry(BASE, arm0, "call_target")},
+                             data_section=True)
+    code = _lift(translator)
+    for target in (n1, n2):
+        assert f"if (_jt == 0x{target:08X}u) goto loc_{target:08X};" in code, code
+        assert f"loc_{target:08X}: ;" in code, code
+    print("ok  nested_switch_through_rdata_keeps_its_arms")
+
+
+def test_reachable_nop_at_the_end_falls_into_its_handler():
+    # The range check jumps to a nop that is the body's last instruction; the
+    # default handler after it ends in ret 4. Taken for padding, the handler
+    # was left out and the nop fell into case 0's plain ret.
+    nop, handler, arm0, arm1, table = (BASE + 0x0C, BASE + 0x0D, BASE + 0x10,
+                                       BASE + 0x11, BASE + 0x14)
+    image = _blank()
+    _dispatch(image, nop, table)
+    _put(image, nop, b"\x90")
+    _put(image, handler, b"\xC2\x04\x00")
+    _put(image, arm0, b"\xC3")
+    _put(image, arm1, b"\xC3")
+    _put(image, table, _words(arm0, arm1))
+    translator = _translator(bytes(image),
+                             {BASE: _entry(BASE, handler, "call_target")})
+    code = _lift(translator)
+    assert "/* ret 4 */" in code, code
+    assert f"loc_{arm0:08X}: ;" in code, code
+    print("ok  reachable_nop_at_the_end_falls_into_its_handler")
+
+
+def test_arm_with_its_own_entry_is_not_inlined():
+    # A manual replacement (protected) or another function's real start keeps
+    # its own body: the switch reaches it through the indirect tail, which
+    # resolves to the replacement.
+    for name, db_extra, protected in (
+            ("protected", {}, {SPLIT}),
+            ("call target", {SPLIT: _entry(SPLIT, ARM3, "call_target")}, set())):
+        db = _split_db()
+        db.update(db_extra)
+        translator = _translator(_image(TABLE), db)
+        translator.protected_function_starts = protected
+        code = _lift(translator)
+        assert "switch: 3 entries" in code, (name, code)
+        assert f"_jt == 0x{SPLIT:08X}u" not in code, (name, code)
+        assert f"loc_{ARM3:08X}: ;" in code, (name, code)
+    print("ok  arm_with_its_own_entry_is_not_inlined")
+
+
 if __name__ == "__main__":
     test_arms_past_the_end_stay_in_the_switch()
     test_first_slot_past_the_end_keeps_the_rest()
     test_table_in_a_data_section_is_left_alone()
     test_arm_running_into_the_table_fails_closed()
+    test_range_check_bounds_the_table()
+    test_nested_switch_through_rdata_keeps_its_arms()
+    test_reachable_nop_at_the_end_falls_into_its_handler()
+    test_arm_with_its_own_entry_is_not_inlined()
     print("switch_extent: ALL PASS")
