@@ -1,10 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 sanyokkua and contributors. MIT License (see LICENSES/MIT.txt).
  *
- * hpcos_logic.h -- the game layer's pure parts (games/hpcos/tests/test_hpcos_logic.c): which movies are logos. */
+ * hpcos_logic.h -- the game layer's pure parts (games/hpcos/tests/test_hpcos_logic.c): which movies are logos, the
+ * Hor+ angles (view.c), the gates of the game's pause (pause.c). */
 #ifndef HPCOS_LOGIC_H
 #define HPCOS_LOGIC_H
+#include <math.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* The boot sequence plays warner.xmv, then ea_logo_<language>.xmv, through the movie player 0x18D40; the story
  * introduction (hpengx.xmv and the other languages' own) is not a logo. The folder part and the case are ignored. */
@@ -38,5 +41,101 @@ static inline int hpcos_logo_movie(const char *name)
         if (low[n - (sizeof ext - 1) + i] != ext[i])
             return 0;
     return 1;
+}
+
+/* ---- Picture (view.c) ---- */
+
+/* One horizontal half-angle of the camera (+0 / +4, radians, either sign) for a picture wider by `wide` (the picture's
+ * aspect over 4:3): the same vertical view, tan of the half-angle times `wide`. */
+static inline float hpcos_wide_angle(float a, float wide)
+{
+    float w;
+    if (wide == 1.0f)
+        return a;
+    w = atanf(wide * tanf(fabsf(a)));
+    return a < 0.0f ? -w : w;
+}
+
+/* The camera's aspect pair (+0xE4 / +0xE8) is 4:3: the title's (4, 3) or the level cameras' (1.3333, 1). */
+static inline int hpcos_aspect_43(float num, float den)
+{
+    return den > 0.0f && num > 0.0f && fabsf(num / den - 4.0f / 3.0f) < 0.01f;
+}
+
+/* The entity draw stamps "drawn at step N" when its cull passes. Game logic reads that stamp, so it keeps the 4:3
+ * answer: the stamp is put back when only the wider view drew the entity. */
+static inline int hpcos_keep_stamp(int wide_visible, int stock_visible)
+{
+    return wide_visible && !stock_visible;
+}
+
+/* The 2D batch's quads by kind (view.c): how many quads from `from` on are of the kind of quad `from` (0 at the end). */
+static inline unsigned hpcos_run(const unsigned char *kind, unsigned n, unsigned from)
+{
+    unsigned k = from;
+    if (from >= n)
+        return 0;
+    while (k < n && kind[k] == kind[from])
+        k++;
+    return k - from;
+}
+
+/* A HUD string (one call of the text drawer) is one piece: its kind in view.c's 2D table, 3..255, so two strings in a row
+ * stay two runs. */
+static inline unsigned char hpcos_text_kind(unsigned string_no)
+{
+    return (unsigned char)(3u + string_no % 253u);
+}
+
+/* x of a piece spanning [x0, x1], after the piece was moved to [n0, n1]. */
+static inline float hpcos_span_map(float x, float x0, float x1, float n0, float n1)
+{
+    if (x1 <= x0)
+        return n0 + (x - x0);
+    return n0 + (x - x0) * ((n1 - n0) / (x1 - x0));
+}
+
+/* ---- the settings menu's pause (pause.c) ---- */
+
+typedef struct {
+    uint32_t mode_state;      /* [0x1E7FC0]: 4 in play */
+    uint32_t harry_flags;     /* [0x5302A4]: bit 15, Harry held by a script (cutscenes, prompts): no pause */
+    uint32_t pause_flags;     /* [0x52FF3C]: 0x100 the pause menu is open */
+    uint32_t sub_mode;        /* [0x1E7FA8]: the save screen over the game */
+    uint32_t level;           /* [0x527B78]: 51 the front end */
+    float fade;               /* [0x51E024]: 1.0 black */
+    uint32_t loading;         /* [0x52FF7C] */
+    int32_t load_steps;       /* [0x52FF74]: at most 5 still loading */
+    int level_no_pause;       /* the level table's flag 0x40000000: this level has no pause */
+} HpcosPauseState;
+
+enum { HPCOS_PAUSE_OK, HPCOS_PAUSE_NOT_PLAY, HPCOS_PAUSE_SAVE_SCREEN, HPCOS_PAUSE_OPEN, HPCOS_PAUSE_LOADING,
+       HPCOS_PAUSE_FADE, HPCOS_PAUSE_HELD, HPCOS_PAUSE_LEVEL };
+
+/* Why a Start press would not open the game's pause now (the checks of its pause check 0x4F0D0), 0 if it would. */
+static inline int hpcos_pause_block(const HpcosPauseState *s)
+{
+    if (s->mode_state != 4 || s->level == 51)
+        return HPCOS_PAUSE_NOT_PLAY;
+    if (s->sub_mode)
+        return HPCOS_PAUSE_SAVE_SCREEN;
+    if (s->pause_flags & 0x100u)
+        return HPCOS_PAUSE_OPEN;
+    if (s->loading || s->load_steps <= 5)
+        return HPCOS_PAUSE_LOADING;
+    if (s->fade >= 1.0f)
+        return HPCOS_PAUSE_FADE;
+    if (s->harry_flags & 0x8000u)
+        return HPCOS_PAUSE_HELD;
+    if (s->level_no_pause)
+        return HPCOS_PAUSE_LEVEL;
+    return HPCOS_PAUSE_OK;
+}
+
+static inline const char *hpcos_pause_reason(int r)
+{
+    static const char *const k[] = { "in play", "not in play", "the save screen is up", "the pause is open already",
+                                     "loading", "the screen is black", "a scene holds Harry", "this level has no pause" };
+    return r >= 0 && r <= HPCOS_PAUSE_LEVEL ? k[r] : "?";
 }
 #endif
