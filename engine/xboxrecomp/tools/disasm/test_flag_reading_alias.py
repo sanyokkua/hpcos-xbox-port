@@ -58,8 +58,26 @@ def test_branch_target_keeps_its_alias():
     assert JE in det.functions
 
 
+def test_carry_in_entry_after_a_ret_keeps_its_alias():
+    # A callee reached only through a data pointer may read the carry its
+    # caller set: `adc eax, 1; ret 4` right after the previous body's ret.
+    data = BODY + bytes.fromhex("83d001" "c20400")
+    det = _detector(data, {BASE + len(BODY): BASE + len(data)})
+    det._build_alias_entries()
+    assert BASE + len(BODY) in det.functions
+
+
+def test_entry_that_sets_carry_first_keeps_its_alias():
+    # clc and stc set the carry: `clc; adc eax, 1` reads only what it set.
+    data = BODY + bytes.fromhex("f8" "83d001" "c3")
+    det = _detector(data, {BASE + len(BODY): BASE + len(data)})
+    assert not det._reads_flags_on_entry(BASE + len(BODY))
+
+
 if __name__ == "__main__":
     test_flag_test_reached_by_no_branch_gets_no_alias()
     test_ordinary_instruction_keeps_its_alias()
     test_branch_target_keeps_its_alias()
+    test_carry_in_entry_after_a_ret_keeps_its_alias()
+    test_entry_that_sets_carry_first_keeps_its_alias()
     print("flag_reading_alias: ALL PASS")
