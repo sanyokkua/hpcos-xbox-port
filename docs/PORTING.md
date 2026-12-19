@@ -374,6 +374,28 @@ started ended` in the log. Off: `RECOMP_FF_END_VOICES=0`.
 Burrow's ambience, which the off run falls back to after 9 s). Skipping itself unchanged (same `[skip]` on/off pairs, the
 game plays on). `tools/stubcheck.py` 0 real code, `tools/smoke.sh 75` OK.
 
+## 3l. Movies on the 0.2.0 engine (2026-12-19)
+
+**Report:** after the move to the shared 0.2.0 engine the XMV movies seemed not to show: every `RECOMP_GL_DUMP` frame in the
+first 25 s was the legal screen, no `video overlay` log line, about 360 frames counted in 25 s.
+
+**Cause:** wrong evidence, not a broken overlay. The 5028 D3D's UpdateOverlay writes the PVIDEO block the kit models
+(`RECOMP_PVIDEO_TRACE=1`: BUFFER 1, two surfaces alternating, SIZE_IN 01E00280, FORMAT 00010500 = YUY2, pitch 1280, no
+colour key), and the renderer drew it: `RECOMP_SHOT_EVERY=2` shots during the movies are the EA logo, the Warner logo and
+the intro. But the title does not flip while a movie plays, and the dumps were taken only at flips, of the title's own
+target; the frame counter counts flips. The overlay's log lines reported only problems.
+
+**Fix** (`engine/xboxrecomp/src/nv2a_metal/mtl_render.m`): with no flips, `overlay_tick` writes a dump every dump period
+of its presents, the shown target with the overlay drawn over it (`<stem><frame>_ov<n>.bmp`); a dump at a flip composes
+the overlay too while one shows; `[MTL] video overlay: showing WxH` when it starts. The presented picture is unchanged.
+
+**Check** (30-40 s runs, dumps every 90): `m00065_ov00090/180` EA logo, `m00367_ov00270..540` Warner logo,
+`m00369_ov00630..` the intro (moonlit clouds); `RECOMP_PAD_PRESS=0x10,22000,200` skips the intro to the title menu
+(`m00450`); without it the intro still plays at 40 s. Output PCM RMS per second: 600-1,000 during the EA logo, 0 on the legal
+screen, 2,000-3,300 during the Warner logo, 1,000-2,000 during the intro, 44 after the skip. `tools/smoke.sh hpcos 75`
+OK, ctest 28/28, `tests/shared_neutral.sh` ok. Not done: a nonzero PVIDEO POINT_IN (a surface not 64-byte aligned) is
+still ignored with a log line; CoS's surfaces are aligned.
+
 ## 4. Port features
 
 - **Settings menu** (the NFS ports' overlay): this game's rows in `engine/src/overlay/`. Pages: Display, Graphics, Audio, Input,
