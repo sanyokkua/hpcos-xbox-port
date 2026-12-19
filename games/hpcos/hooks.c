@@ -7,6 +7,7 @@
 #define RECOMP_GENERATED_CODE 1   /* the register names (eax, esp, ...) */
 #include "recomp_funcs.h"
 #include "xdk/xdk_hooks.h"
+#include "common/steplock.h"
 #include "hpcos.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +42,64 @@ void sub_00139690(void) { xdk_d3d_pgraph(sub_00139690_gen); }
 void sub_00138AC2(void) { xdk_d3d_dac_palette(sub_00138AC2_gen); }
 void sub_001465D2(void) { xdk_dsound_dsp_post(sub_001465D2_gen); }
 void sub_0014CBAD(void) { xdk_ac97_reset(&k_xdk); }
+
+/* ---- the step lock (clock.c, engine/src/common/steplock.c) ------------------------------------------------------ */
+
+/* D3D Swap (cdecl, flags; from the main loop at 0x13272 once a pass, and from the movie player and the fatal-error
+ * screen): the lock's frame and the once-a-pass tools. */
+extern void sub_00134D70_gen(void);
+void sub_00134D70(void)
+{
+    sl_lock_swap();
+    sl_world_update(0);
+    hpcos_present_probe();
+    sub_00134D70_gen();
+}
+
+/* The level state machine (thiscall: the machine, state [+0x24]): its level init (state 3) is a level start. */
+extern void sub_0004D850_gen(void);
+void sub_0004D850(void)
+{
+    hpcos_level_state(ecx);
+    sub_0004D850_gen();
+}
+
+/* The world step (thiscall, one argument), from the play states 4 and 5 (returns 0x4DAD1, 0x4DB29): the step log's
+ * line, the stall and the shots, before the step. */
+extern void sub_0004AEA0_gen(void);
+void sub_0004AEA0(void)
+{
+    uint32_t ret = MEM32(esp);
+    if (ret == 0x0004DAD1u || ret == 0x0004DB29u)
+        sl_race_batch(0);
+    sub_0004AEA0_gen();
+}
+
+/* XInputGetState (stdcall: handle, XINPUT_STATE*) from the pad poll 0x193E0 (return 0x1949F; port in ebx, state
+ * buffers 0x438698 + 22 * port): the first port read with success is pad 1 (the host's pad sits on port 2) and feeds
+ * the pad tools. Each new state buffer is logged once. */
+extern void sub_0017743B_gen(void);
+void sub_0017743B(void)
+{
+    static uint32_t seen[4];
+    static int pad1 = -1;
+    uint32_t state = MEM32(esp + 8), port = ebx, from_poll = MEM32(esp) == 0x0001949Fu, k;
+    sub_0017743B_gen();
+    if (!from_poll)
+        return;
+    for (k = 0; k < 4 && seen[k] != state; k++)
+        if (!seen[k]) {
+            seen[k] = state;
+            fprintf(stderr, "[pad] XInputGetState: port %u, state buffer %08X, result %u\n", port, state, eax);
+            break;
+        }
+    if (eax == 0 && pad1 < 0) {
+        pad1 = (int)port;
+        fprintf(stderr, "[pad] pad 1 is port %u\n", port);
+    }
+    if (eax == 0 && (int)port == pad1)
+        sl_pad_state(state);
+}
 
 /* ---- file cache and loaders (filecache.c) ------------------------------------------------------------------------ */
 

@@ -19,6 +19,10 @@ void hpcos_loader_cb(uint32_t state_va, uint32_t state, uint32_t store_va, uint3
 int  hpcos_save_log(void);
 int  hpcos_keep_slot(void);
 
+/* clock.c */
+void hpcos_level_state(uint32_t machine);
+void hpcos_present_probe(void);
+
 /* game addresses used by more than one file */
 #define HPCOS_SAVE_SLOT   0x0051DF64u   /* picked at New Game; -1: started without the save option */
 #define HPCOS_HARRY_LINK  0x00530408u   /* [ +0xAC ] Harry's object: non-zero in a level */
