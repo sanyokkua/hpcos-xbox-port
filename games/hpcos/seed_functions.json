@@ -24,6 +24,10 @@
   "note": "reached only through a pointer (indirect call target)"
  },
  {
+  "start": "0x00020C90",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
+ },
+ {
   "start": "0x00021F40",
   "note": "reached only through a pointer (indirect call target)"
  },
@@ -78,6 +82,10 @@
  {
   "start": "0x00037CB0",
   "note": "call/jmp target the scan missed (was an unresolved no-op stub); after nop/ret padding"
+ },
+ {
+  "start": "0x00038030",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
  },
  {
   "start": "0x000387F0",
@@ -1028,8 +1036,28 @@
   "note": "call/jmp target the scan missed (was an unresolved no-op stub); after nop/ret padding"
  },
  {
+  "start": "0x00115780",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
+ },
+ {
   "start": "0x00115BA0",
   "note": "[ICALL] Failed to resolve at the EA logo (front end start)"
+ },
+ {
+  "start": "0x001172F0",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
+ },
+ {
+  "start": "0x0011AC40",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
+ },
+ {
+  "start": "0x0011B0D0",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
+ },
+ {
+  "start": "0x0011B0E0",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
  },
  {
   "start": "0x0011CA40",
@@ -1052,6 +1080,10 @@
   "note": "function after nop padding the scan missed (gap scan; EA audio/stream code near 0x11Cxxx-0x11Fxxx)"
  },
  {
+  "start": "0x0011F030",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
+ },
+ {
   "start": "0x0011F100",
   "note": "function after nop padding the scan missed (gap scan; EA audio/stream code near 0x11Cxxx-0x11Fxxx)"
  },
@@ -1062,6 +1094,10 @@
  {
   "start": "0x0011F890",
   "note": "function after nop padding the scan missed (gap scan; EA audio/stream code near 0x11Cxxx-0x11Fxxx)"
+ },
+ {
+  "start": "0x0011F9B0",
+  "note": "function after nop padding, reached only through a pointer (a function in the 0.1.4 lift; [ICALL] miss on the new lifter, 2026-12-19)"
  },
  {
   "start": "0x0011FC60",
