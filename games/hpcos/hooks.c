@@ -7,6 +7,7 @@
 #define RECOMP_GENERATED_CODE 1   /* the register names (eax, esp, ...) */
 #include "recomp_funcs.h"
 #include "xdk/xdk_hooks.h"
+#include "common/steplock.h"
 #include "hpcos.h"
 #include "hpcos_logic.h"
 #include <stdio.h>
@@ -43,6 +44,64 @@ void sub_00138AC2(void) { xdk_d3d_dac_palette(sub_00138AC2_gen); }
 void sub_001465D2(void) { xdk_dsound_dsp_post(sub_001465D2_gen); }
 void sub_0014CBAD(void) { xdk_ac97_reset(&k_xdk); }
 
+/* ---- the step lock (clock.c, engine/src/common/steplock.c) ------------------------------------------------------ */
+
+/* D3D Swap (cdecl, flags; from the main loop at 0x13272 once a pass, and from the movie player and the fatal-error
+ * screen): the lock's frame and the once-a-pass tools. */
+extern void sub_00134D70_gen(void);
+void sub_00134D70(void)
+{
+    sl_lock_swap();
+    sl_world_update(0);
+    hpcos_present_probe();
+    sub_00134D70_gen();
+}
+
+/* The level state machine (thiscall: the machine, state [+0x24]): its level init (state 3) is a level start. */
+extern void sub_0004D850_gen(void);
+void sub_0004D850(void)
+{
+    hpcos_level_state(ecx);
+    sub_0004D850_gen();
+}
+
+/* The world step (thiscall, one argument), from the play states 4 and 5 (returns 0x4DAD1, 0x4DB29): the step log's
+ * line, the stall and the shots, before the step. */
+extern void sub_0004AEA0_gen(void);
+void sub_0004AEA0(void)
+{
+    uint32_t ret = MEM32(esp);
+    if (ret == 0x0004DAD1u || ret == 0x0004DB29u)
+        sl_race_batch(0);
+    sub_0004AEA0_gen();
+}
+
+/* XInputGetState (stdcall: handle, XINPUT_STATE*) from the pad poll 0x193E0 (return 0x1949F; port in ebx, state
+ * buffers 0x438698 + 22 * port): the first port read with success is pad 1 (the host's pad sits on port 2) and feeds
+ * the pad tools. Each new state buffer is logged once. */
+extern void sub_0017743B_gen(void);
+void sub_0017743B(void)
+{
+    static uint32_t seen[4];
+    static int pad1 = -1;
+    uint32_t state = MEM32(esp + 8), port = ebx, from_poll = MEM32(esp) == 0x0001949Fu, k;
+    sub_0017743B_gen();
+    if (!from_poll)
+        return;
+    for (k = 0; k < 4 && seen[k] != state; k++)
+        if (!seen[k]) {
+            seen[k] = state;
+            fprintf(stderr, "[pad] XInputGetState: port %u, state buffer %08X, result %u\n", port, state, eax);
+            break;
+        }
+    if (eax == 0 && pad1 < 0) {
+        pad1 = (int)port;
+        fprintf(stderr, "[pad] pad 1 is port %u\n", port);
+    }
+    if (eax == 0 && (int)port == pad1)
+        sl_pad_state(state);
+}
+
 /* ---- file cache and loaders (filecache.c) ------------------------------------------------------------------------ */
 
 extern void sub_001133F0_gen(void);   /* queue a read (request, buffer...) */
@@ -50,7 +109,7 @@ void sub_001133F0(void)
 {
     uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4), a1 = MEM32(esp + 8);
     sub_001133F0_gen();
-    if (hpcos_fc_trace()) fprintf(stderr, "[fc] queue(%08X,%08X) from %08X -> %08X\n", a0, a1, ret, eax);
+    if (hpcos_fc_trace()) fprintf(stderr, "[fc] t%ld queue(%08X,%08X) from %08X -> %08X\n", sl_race_steps(), a0, a1, ret, eax);
 }
 
 extern void sub_00113090_gen(void);   /* every queue function allocates its request here */
@@ -65,7 +124,7 @@ void sub_00112E20(void)
 {
     uint32_t ret = MEM32(esp), h = MEM32(esp + 4), cb = MEM32(esp + 8);
     sub_00112E20_gen();
-    if (hpcos_fc_trace()) fprintf(stderr, "[fc] hook(%08X,%08X) from %08X -> %08X\n", h, cb, ret, eax);
+    if (hpcos_fc_trace()) fprintf(stderr, "[fc] t%ld hook(%08X,%08X) from %08X -> %08X\n", sl_race_steps(), h, cb, ret, eax);
     hpcos_fc_hooked();
 }
 
@@ -90,13 +149,26 @@ void sub_00114A10(void)
     esp += 4;                               /* our own return */
 }
 
-/* The other status polls end the hold too (filecache.c). */
+/* The other status polls end the hold too; in proof runs the read status poll waits for its read (filecache.c). */
+#define FC_POLL_TRACE(name) \
+    if (hpcos_fc_trace() > 1) fprintf(stderr, "[fc] t%ld " name "(%08X) from %08X -> %08X\n", sl_race_steps(), a0, ret, eax)
 extern void sub_001129D0_gen(void);
-void sub_001129D0(void) { hpcos_fc_moves_on(); sub_001129D0_gen(); }
+void sub_001129D0(void)
+{
+    uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4);
+    int n = 0;
+    hpcos_fc_moves_on();
+    sub_001129D0_gen();
+    while (eax == 0 && hpcos_sync_wait(n++, "file-cache read")) {   /* proof runs: until the read is done */
+        esp -= 4; MEM32(esp) = ret;
+        sub_001129D0_gen();
+    }
+    FC_POLL_TRACE("status");
+}
 extern void sub_00112BA0_gen(void);
-void sub_00112BA0(void) { hpcos_fc_moves_on(); sub_00112BA0_gen(); }
+void sub_00112BA0(void) { uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4); hpcos_fc_moves_on(); sub_00112BA0_gen(); FC_POLL_TRACE("release"); }
 extern void sub_001138B0_gen(void);
-void sub_001138B0(void) { hpcos_fc_moves_on(); sub_001138B0_gen(); }
+void sub_001138B0(void) { uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4); hpcos_fc_moves_on(); sub_001138B0_gen(); FC_POLL_TRACE("stream"); }
 
 /* The loaders' callbacks: every callback of this shape in the title (a scan for cmp [esp+8],1 / mov [state],n / call
  * 0x112BA0): the boot loader's state [0x1BE8C8] and the level loader's [0x436F2C]. Written out one by one: the lifter
