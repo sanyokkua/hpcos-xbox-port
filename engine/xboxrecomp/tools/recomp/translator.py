@@ -644,6 +644,7 @@ class FunctionTranslator:
         self.coalesced_function_starts = set()
         self.protected_function_starts = set()
         self.jump_table_entry_starts = set()
+        self.switch_extent_starts = set()
         self._recovered_cfg = {}
         self._ownership_ready = False
 
@@ -1129,6 +1130,139 @@ class FunctionTranslator:
                     "jump_tables": jump_tables,
                 }
 
+    @staticmethod
+    def _indexed_jump_tables(instructions):
+        """Table VAs of `jmp [reg*4 + table]` dispatches (no base register)."""
+        tables = set()
+        for insn in instructions:
+            if (insn.mnemonic != "jmp" or insn.jump_target is not None
+                    or not insn.operands or insn.operands[0].type != "mem"):
+                continue
+            operand = insn.operands[0]
+            if (operand.mem_index and not operand.mem_base
+                    and operand.mem_scale == 4 and operand.mem_seg != "fs"
+                    and operand.mem_disp):
+                tables.add(operand.mem_disp)
+        return tables
+
+    def discover_switch_extents(self):
+        """Extend a dispatcher over the switch arms past its detected end.
+
+        MSVC emits a switch as dispatch, arms, shared epilogue, then the dword
+        table. The function list can end the dispatcher before its table: a
+        gap-prologue start after an arm's `ret`, a seed on the shared
+        epilogue, or an end at the first `ret` when the table was too short to
+        measure. The lifter then ends the switch at the first arm outside the
+        range, and an arm that is only code inside another piece (it jumps back
+        into a sibling arm) has no body to dispatch to.
+
+        For each table placed after the dispatcher's end in the same code
+        section, decode the code reachable from its arms, up to the table, and
+        lift it as part of the dispatcher. Other entries keep their own bodies:
+        nothing is removed. Fails closed (the function is unchanged) when an
+        arm or a branch lands on an address the decode did not produce, or the
+        decoded arms run into the table. Returns the extended starts.
+
+        Run after discover_cfg_ownership and before
+        discover_jump_table_entries.
+        """
+        extended = set()
+        for start, info in sorted(self.func_db.items()):
+            end = info.get("end", start)
+            if (end <= start or start in self.owned_function_starts
+                    or start in self._recovered_cfg
+                    or start in self.coalesced_function_starts):
+                continue
+            section = next((
+                s for s in _config._SECTIONS
+                if s.is_code and s.va <= start < s.va + s.raw_size), None)
+            if section is None:
+                continue
+            section_end = section.va + min(section.raw_size, section.va_size)
+            raw_bytes = self._read_func_bytes(start, end)
+            if not raw_bytes:
+                continue
+            linear = self.disasm.disassemble_function(raw_bytes, start, end)
+            tables = sorted(table for table in self._indexed_jump_tables(linear)
+                            if end <= table < section_end)
+            if not tables:
+                continue
+            arms = set()
+            for index, table in enumerate(tables):
+                limit = min(table + 4 * 256, section_end,
+                            *tables[index + 1:index + 2])
+                arms.update(target for target in
+                            self._read_bounded_jump_table(table, start, limit)
+                            if target >= end)
+            if not arms:
+                continue
+            body, _ = self.decode_function(start, end)
+            if not body:
+                continue
+            recovered = self._decode_switch_tail(start, end, tables[-1],
+                                                 body, arms)
+            if recovered is None:
+                continue
+            self._recovered_cfg[start] = {
+                "end": max(insn.end_address for insn in recovered),
+                "instructions": recovered,
+                # None: the lifter reads each table against the new extent.
+                "jump_tables": None,
+            }
+            extended.add(start)
+        self.switch_extent_starts |= extended
+        return extended
+
+    def _decode_switch_tail(self, start, end, upper, body, arms):
+        """Body plus the code reachable from `arms` in [end, upper), or None."""
+        # The body's last instruction runs on into the tail when it neither
+        # leaves nor pads: the tail must then start where it ends.
+        last = body[-1]
+        entries = set(arms)
+        falls_through = not (last.is_terminator
+                             or last.mnemonic in ("int3", "nop"))
+        if falls_through:
+            entries.add(last.end_address)
+        tail = []
+        while True:
+            entries.update(
+                insn.jump_target for insn in body + tail
+                if insn.is_branch and insn.jump_target is not None
+                and end <= insn.jump_target < upper)
+            raw_tail = self._read_func_bytes(end, upper)
+            if not raw_tail:
+                return None
+            tail = self.disasm.disassemble_cfg(raw_tail, end, upper, entries)
+            decoded = {insn.address for insn in body + tail}
+            # Arms of a further table met in the tail belong here too.
+            more = set()
+            for table in self._indexed_jump_tables(tail):
+                if end <= table < upper:
+                    more.update(self._read_bounded_jump_table(
+                        table, start, table + 4 * 256))
+            more = {t for t in more if end <= t < upper} - entries
+            if not more:
+                break
+            entries |= more
+
+        if not tail or not arms <= decoded:
+            return None
+        # A branch from the arms back into the body, or from either into the
+        # tail, needs a label: a missing one would silently drop the jump.
+        for insn in body + tail:
+            lower = start if insn.address >= end else end
+            if (insn.is_branch and insn.jump_target is not None
+                    and lower <= insn.jump_target < upper
+                    and insn.jump_target not in decoded):
+                return None
+        for insn in (tail + [last]) if falls_through else tail:
+            if (not insn.is_terminator
+                    and insn.mnemonic not in ("int3", "ud2", "hlt", "iret",
+                                              "iretd")
+                    and insn.end_address not in decoded):
+                return None     # runs into the table or undecodable bytes
+        return body + tail
+
     def discover_jump_table_entries(self):
         """Give a callable entry to each switch arm the lifter cannot inline.
 
@@ -1150,6 +1284,10 @@ class FunctionTranslator:
             if recovered:
                 end = recovered["end"]
                 instructions = recovered["instructions"]
+                if start in self.switch_extent_starts:
+                    # The dispatcher lifts these arms inline now, but other
+                    # pieces of the split body still jump to them by address.
+                    end = info.get("end", start)
             else:
                 end = info.get("end", start)
                 raw_bytes = self._read_func_bytes(start, end)
@@ -2961,6 +3099,7 @@ class BatchTranslator:
         if not coalesce_json_paths:
             self.translator.discover_static_indirect_targets()
         self.translator.discover_cfg_ownership()
+        self.translator.discover_switch_extents()
         self.translator.discover_jump_table_entries()
 
     def get_functions_by_category(self, categories=None, exclude_categories=None):
