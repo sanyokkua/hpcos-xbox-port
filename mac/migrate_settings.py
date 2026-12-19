@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -IB
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sanyokkua and contributors
-"""Moves the settings of HP1 0.1.x (player/settings.ini, lower-case keys) to the settings menu of 0.2.0, once.
+"""Moves the settings of Chamber of Secrets 0.1.x (player/settings.ini, lower-case keys) to the settings menu of 0.2.0, once.
 
     /usr/bin/python3 -IB mac/migrate_settings.py <player folder>/player
 
@@ -9,17 +9,18 @@ The install script runs it at the end of every install and rebuild; it prints LO
 It does nothing when there is no settings.ini or when the file already has 0.2 keys (it ran before). Otherwise it
 copies the old file to settings-0.1.ini (an existing one is never replaced) and writes settings.ini with the 0.2 keys. Keys it does not know, and values it cannot read, are left out: the game then uses its default.
 
-0.1.x keys (as the 0.1.5 game logged them): fullscreen, scale (percent), picture (fit/fill), fxaa, aniso, effects,
-gamma, volume, vibration (percent), keyboard, skip_logos, skip_cutscenes, fast_saves, fps_counter.
+0.1.x keys (the 0.1.1-0.1.4 settings menu, engine/src/overlay/hpcos_options.c): fullscreen, scale (percent), picture
+(fit/fill), fxaa, aniso, effects, gamma, volume, vibration (percent), keyboard, skip_logos, skip_cutscenes, fps_counter.
 Python 3.9 standard library only.
 """
 import os
 import sys
 
-TITLE = "Harry Potter Sorcerer's Stone"
+TITLE = "Harry Potter Chamber of Secrets"
 OLD_FILE = "settings.ini"
 BACKUP = "settings-0.1.ini"
-NEW_PREFIXES = ("HP1_", "RECOMP_", "key.")
+SCALES = (100, 150, 200, 250, 300, 400, 500, 600, 700, 800)   # the 0.2 row (games/common/engine_rows.inc)
+NEW_PREFIXES = ("HPCOS_", "RECOMP_", "key.")
 
 
 def read_ini(text):
@@ -48,13 +49,12 @@ def switch(value):
 
 
 def scale(value):
-    """Percent of the 480-line base (0.1.x: 100, 150, 200, 300, 400) to the nearest 0.2 step (100..800, by 100):
-    the 0.2 base, 1280x480, has the same 480 lines. Halves go up (150 -> 2x)."""
+    """Percent of the game's 640x480 picture (0.1.x: 100, 150, 200, 300, 400) to the nearest 0.2 choice (the same
+    percents up to 800): both scale the same picture. A value between two choices takes the larger."""
     n = number(value)
     if n is None or n <= 0:
         return None
-    step = int(n / 100 + 0.5)
-    return str(100 * min(8, max(1, step)))
+    return str(min(SCALES, key=lambda s: (abs(s - n), -s)))
 
 
 def picture(value):
@@ -109,27 +109,26 @@ def keyboard(value):
 # old key -> (new key, value mapping)
 MAP = {
     "fullscreen": ("RECOMP_FULLSCREEN", switch),
-    "scale": ("HP1_SCALE", scale),
+    "scale": ("HPCOS_SCALE", scale),
     "picture": ("RECOMP_SCREEN", picture),
-    "fxaa": ("HP1_FXAA", switch),
-    "aniso": ("HP1_ANISO", aniso),
+    "fxaa": ("HPCOS_FXAA", switch),
+    "aniso": ("HPCOS_ANISO", aniso),
     "effects": ("RECOMP_EFFECTS", effects),
     "gamma": ("RECOMP_GAMMA", gamma),
     "volume": ("RECOMP_VOLUME", volume),
     "vibration": ("RECOMP_VIBRATION", vibration),
     "keyboard": ("RECOMP_KEYBOARD", keyboard),
-    "skip_logos": ("HP1_SKIP_LOGOS", switch),
-    "skip_cutscenes": ("HP1_SKIP_CUTSCENES", switch),
-    "fast_saves": ("HP1_SKIP_SAVE_MESSAGES", switch),
+    "skip_logos": ("HPCOS_SKIP_LOGOS", switch),
+    "skip_cutscenes": ("HPCOS_SKIP_CUTSCENES", switch),
     "fps_counter": ("RECOMP_FPS_COUNTER", switch),
 }
 
 
-# 0.1.x defaults (a real 0.1.5 run's "[overlay] settings:" line). A value still at its 0.1 default is not carried
+# 0.1.x defaults (the default choice of each row in 0.1.1, 0.1.3 and 0.1.4: the same in all three). A value still at its 0.1 default is not carried
 # over, so the player gets the 0.2 default (Picture Screen, Effects Off, 2x): only what the player chose moves.
 OLD_DEFAULTS = {"fullscreen": "1", "scale": "300", "picture": "fit", "fxaa": "1", "aniso": "16", "effects": "bloom",
                 "gamma": "original", "volume": "100", "vibration": "100", "keyboard": "1", "skip_logos": "0",
-                "skip_cutscenes": "0", "fast_saves": "0", "fps_counter": "0"}
+                "skip_cutscenes": "1", "fps_counter": "0"}
 
 
 def norm(value):
