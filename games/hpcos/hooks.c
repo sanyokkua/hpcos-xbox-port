@@ -108,7 +108,7 @@ void sub_001133F0(void)
 {
     uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4), a1 = MEM32(esp + 8);
     sub_001133F0_gen();
-    if (hpcos_fc_trace()) fprintf(stderr, "[fc] queue(%08X,%08X) from %08X -> %08X\n", a0, a1, ret, eax);
+    if (hpcos_fc_trace()) fprintf(stderr, "[fc] t%ld queue(%08X,%08X) from %08X -> %08X\n", sl_race_steps(), a0, a1, ret, eax);
 }
 
 extern void sub_00113090_gen(void);   /* every queue function allocates its request here */
@@ -123,7 +123,7 @@ void sub_00112E20(void)
 {
     uint32_t ret = MEM32(esp), h = MEM32(esp + 4), cb = MEM32(esp + 8);
     sub_00112E20_gen();
-    if (hpcos_fc_trace()) fprintf(stderr, "[fc] hook(%08X,%08X) from %08X -> %08X\n", h, cb, ret, eax);
+    if (hpcos_fc_trace()) fprintf(stderr, "[fc] t%ld hook(%08X,%08X) from %08X -> %08X\n", sl_race_steps(), h, cb, ret, eax);
     hpcos_fc_hooked();
 }
 
@@ -148,13 +148,26 @@ void sub_00114A10(void)
     esp += 4;                               /* our own return */
 }
 
-/* The other status polls end the hold too (filecache.c). */
+/* The other status polls end the hold too; in proof runs the read status poll waits for its read (filecache.c). */
+#define FC_POLL_TRACE(name) \
+    if (hpcos_fc_trace() > 1) fprintf(stderr, "[fc] t%ld " name "(%08X) from %08X -> %08X\n", sl_race_steps(), a0, ret, eax)
 extern void sub_001129D0_gen(void);
-void sub_001129D0(void) { hpcos_fc_moves_on(); sub_001129D0_gen(); }
+void sub_001129D0(void)
+{
+    uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4);
+    int n = 0;
+    hpcos_fc_moves_on();
+    sub_001129D0_gen();
+    while (eax == 0 && hpcos_sync_wait(n++, "file-cache read")) {   /* proof runs: until the read is done */
+        esp -= 4; MEM32(esp) = ret;
+        sub_001129D0_gen();
+    }
+    FC_POLL_TRACE("status");
+}
 extern void sub_00112BA0_gen(void);
-void sub_00112BA0(void) { hpcos_fc_moves_on(); sub_00112BA0_gen(); }
+void sub_00112BA0(void) { uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4); hpcos_fc_moves_on(); sub_00112BA0_gen(); FC_POLL_TRACE("release"); }
 extern void sub_001138B0_gen(void);
-void sub_001138B0(void) { hpcos_fc_moves_on(); sub_001138B0_gen(); }
+void sub_001138B0(void) { uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4); hpcos_fc_moves_on(); sub_001138B0_gen(); FC_POLL_TRACE("stream"); }
 
 /* The loaders' callbacks: every callback of this shape in the title (a scan for cmp [esp+8],1 / mov [state],n / call
  * 0x112BA0): the boot loader's state [0x1BE8C8] and the level loader's [0x436F2C]. Written out one by one: the lifter

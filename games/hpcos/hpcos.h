@@ -9,6 +9,8 @@
 /* filecache.c */
 void hpcos_mark_game_thread(void);
 int  hpcos_fc_trace(void);
+int  hpcos_sync_loads_on(void);
+int  hpcos_sync_wait(int n, const char *what);
 void hpcos_fc_request_alloc(void);
 void hpcos_fc_hooked(void);
 void hpcos_fc_moves_on(void);
