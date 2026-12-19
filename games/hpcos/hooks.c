@@ -8,6 +8,7 @@
 #include "recomp_funcs.h"
 #include "xdk/xdk_hooks.h"
 #include "hpcos.h"
+#include "hpcos_logic.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -167,6 +168,28 @@ void sub_0004ABF0(void)
         MEM32(HPCOS_SAVE_SLOT) = slot;
         fprintf(stderr, "[save] slot %d kept\n", (int)slot);
     }
+}
+
+/* ---- tweaks ------------------------------------------------------------------------------------------------------ */
+
+/* The movie player (cdecl: name, may-skip flag; the callers ignore the result). Skip Logo Movies (HPCOS_SKIP_LOGOS,
+ * read at start): the Warner Bros. and EA logos are not played, everything else is. */
+extern void sub_00018D40_gen(void);
+void sub_00018D40(void)
+{
+    static int on = -1;
+    uint32_t name_va = MEM32(esp + 4);
+    if (on < 0) {
+        const char *e = getenv("HPCOS_SKIP_LOGOS");
+        on = e && *e == '1';
+    }
+    if (on && name_va >= 0x10000u && hpcos_logo_movie((const char *)XBOX_PTR(name_va))) {
+        fprintf(stderr, "[logos] %.40s not played (Skip Logo Movies)\n", (const char *)XBOX_PTR(name_va));
+        eax = 0;
+        esp += 4;
+        return;
+    }
+    sub_00018D40_gen();
 }
 
 /* Guest addresses the game's own C code answers for indirect calls (none). */
