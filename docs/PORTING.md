@@ -396,6 +396,41 @@ screen, 2,000-3,300 during the Warner logo, 1,000-2,000 during the intro, 44 aft
 OK, ctest 28/28, `tests/shared_neutral.sh` ok. Not done: a nonzero PVIDEO POINT_IN (a surface not 64-byte aligned) is
 still ignored with a log line; CoS's surfaces are aligned.
 
+## 3m. The step lock and its proof tools (2026-12-19)
+
+**Clock** (static research, two independent reads): the world is frame-locked. The main loop 0x13170 polls the pads
+(0x193E0), runs the logic 0x35110 (one world step 0x4AEA0 in a level's play states), draws and presents (D3D Swap
+0x134D70 at 0x13272) once a pass: no stopwatch, no dt, no catch-up. Per-second values are pass counts over the constant
+60.0 at [0x51E088] (left alone). The game asks for presentation interval ONE (D3D's word [0x1407EC] = 1, logged).
+So the lock (`games/hpcos/clock.c` on `engine/src/common/steplock.c`, HP1's swap-frame mode) has no timer to drive: it
+paces the flips to 59.94 Hz and counts a virtual vblank per Swap. On by default; `HPCOS_STEPLOCK=0` off.
+
+**Proof tools** (HP1's): `HPCOS_STEP_LOG` (a line per world step call, paused passes too: world steps [0x51D12C], level
+[0x527B78], camera mode [0x50C2E4], the Eurocom pair [0x1E15A8/AC], the main thread's rand() state, Harry's position
+[[0x530408]+0xAC]+0x14..0x1C), `HPCOS_PAD_RECORD` / `_REPLAY` / `_STEPS` / `_FROM` (pad 1 = the first port read with
+success, port 2 here, keyed by its reads since the level's first world step), `HPCOS_SEED` (at the level init, state 3 of
+0x4D850, for levels with world steps; the front end, level 51, is not a level start: both generators, the pair as a =
+seed, b = its initial value, and rand()'s state via 0x12A8D8), `HPCOS_STALL`, `HPCOS_SHOT_STEPS` + `HPCOS_SHOT_DIR`,
+`HPCOS_PROBE_FLIP`. `tools/record_play.sh hpcos` records and replays.
+
+**Load sync** (`HPCOS_SYNC_LOADS`, on by default only with `HPCOS_SEED`): one replay in three started the Burrow's second
+cutscene a pass early (tick 1602 instead of 1603). `HPCOS_FC_TRACE=2` showed the game thread's poll of its read
+(0x1129D0 from 0x172FA) answering "done" at the second poll instead of the third; the music streamer's reads, queued on
+the EA 100 Hz timer's host time, shared the worker. With the sync the poll waits (1 ms steps, guest lock released, 1.5 s
+at most) until the read is done, never while the game thread holds a guest lock (HP1's deadlock lesson). Off in normal play.
+The EA timer itself needed no change: no replay differed after the sync.
+
+**Check** (after the merge of the 0.2.0 kit branch and a full relift; scripted session: Start presses through the menus
+to New Game, the Burrow's two opening cutscenes (3,727 steps) and about 2 minutes of walking by `HPCOS_PAD_STEPS`, 21
+pad changes, seed 1234): three replays, run at the same time: identical over all 14,227 world steps; a 700 ms stall at
+step 6000: identical; Resolution Scale 1x and 4x (`HPCOS_SCALE=100/400`, the recording 2x): identical. No hang in 8
+proof runs. Step rate (a replay timed with one other game running, load 6.5): 59.955-59.974 steps/s in play over
+67-167 s windows (+0.02 to +0.06 % against 59.94; the pacer lets the game lead by up to 3 vblanks, and late host flips
+reset its base), 58.08/s over the opening cutscenes (129 late flips, most there).
+Not proven: other levels and level changes, cutscene skip, saves and loads, a natural level end; audio and XMV keep host
+time (the sync covers the reads the game thread polls; the level loader's own states are set by worker callbacks before
+the seed point).
+
 ## 4. Port features
 
 - **Settings menu** (the NFS ports' overlay): this game's rows in `engine/src/overlay/`. Pages: Display, Graphics, Audio, Input,
@@ -428,7 +463,7 @@ Debug switches added for this game:
 | `RECOMP_IRQ_LOG` | interrupts |
 | `HPCOS_TRAP_LOG` | the chip's traps and callbacks |
 | `RECOMP_EVT_TRACE` | kernel events |
-| `HPCOS_FC_TRACE` | the file cache |
+| `HPCOS_FC_TRACE=1\|2` | the file cache by world step (2: its polls too) |
 | `RECOMP_VS_DUMP=<dir>` | vertex programs |
 | `RECOMP_DL_CONST=1\|2` | transform constants in the command lists |
 | `RECOMP_MTL_NODEPTH`, `RECOMP_MTL_NOATEST` | depth and alpha test off, to find what hides a draw |
@@ -436,7 +471,14 @@ Debug switches added for this game:
 | `RECOMP_VPOFF_LOG` | viewport offset writes |
 | `HPCOS_WARP=<level>[:start]` | load a level 3 s into play, as the pause menu's debug level selector does (the level numbers are HP-COS's trainer's) |
 | `HPCOS_SAVE_NOW=<secs>` | ask for a save once, as a SAVE GAME scroll does |
-| `HPCOS_PAD_REPLAY=<log>,<t0>,<offset>` | replay the pad reports of a play log (`HPCOS_PAD_LOG=1`) |
+| `HPCOS_STEPLOCK=0` | step lock off (flips not paced to 59.94 Hz) (3m) |
+| `HPCOS_STEP_LOG=<file>` | a line of state per world step (3m) |
+| `HPCOS_PAD_RECORD=<file>`, `HPCOS_PAD_REPLAY=<file>` | pad 1 recorded / replayed read by read (3m; `tools/record_play.sh`) |
+| `HPCOS_PAD_STEPS=<step>:<buttons>:<steps>,...`, `HPCOS_PAD_FROM=<n>` | scripted pad by world step; from the n-th level start |
+| `HPCOS_SEED=<hex>` | both generators seeded at the level init; turns on `HPCOS_SYNC_LOADS` |
+| `HPCOS_SYNC_LOADS=0\|1` | the game thread's read polls wait for their reads (3m) |
+| `HPCOS_STALL=<step>:<ms>`, `HPCOS_SHOT_STEPS=<s,...>` + `HPCOS_SHOT_DIR` | a host stall / pictures at world steps |
+| `HPCOS_PROBE_FLIP=1` | present intervals and late flips |
 | `HPCOS_REPLAY_AT_WARP=1` | start the replay's clock once the warped level is in play |
 | `HPCOS_FF_AUTO=1` | skip every cutscene as it starts |
 | `RECOMP_FF_END_VOICES=0` | a skipped cutscene's sounds play on after the skip (3k) |
