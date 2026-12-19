@@ -19,8 +19,14 @@ int game_stick_range(void) { return 1; }
 void game_steplock_vblank(void) {}
 unsigned game_steplock_flip(unsigned asked_interval) { return asked_interval; }
 
+/* The title picture is three 256-wide tiles with WRAP addressing that overlap by half a console pixel: upscaled,
+ * bilinear filtering pulls each tile's opposite edge into the seam (a dark line through the picture). The renderer's
+ * screen-quad clamp (a heuristic, so a game switch) samples stage 0 of such quads clamp-to-edge. */
+extern volatile int nv2a_mtl_quad_clamp;
+
 int game_main(void)
 {
     hpcos_mark_game_thread();   /* the guest's main thread runs here (filecache.c) */
+    nv2a_mtl_quad_clamp = 1;
     return recomp_boot("Harry Potter and the Chamber of Secrets (Xbox)", 0);
 }
