@@ -84,5 +84,6 @@
     "langtext",
     "_USA"
   ],
+  "copy_rest": true,
   "space_needed_mb": 2700
 }
