@@ -29,6 +29,7 @@ _FLAG_WRITERS = frozenset({
     "shl", "sal", "shr", "sar", "mul", "imul", "bsf", "bsr", "bt", "bts",
     "btr", "btc", "cmpxchg", "xadd", "popf", "popfd", "sahf", "comiss",
     "ucomiss", "comisd", "ucomisd", "fcomi", "fcomip", "fucomi", "fucomip",
+    "fcompi", "fucompi",    # capstone's spelling of fcomip/fucomip
 })
 _FLAG_FREE_JCC = frozenset({"jecxz", "jcxz", "loop"})
 
