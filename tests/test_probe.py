@@ -196,16 +196,16 @@ class RealCatalogTests(ProbeCase):
         check = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(check)
         games = check.load_games()
-        self.assertEqual([game["id"] for game in games], ["hp1"])
-        self.assertEqual([int(game["xbe"]["title_id"], 16) for game in games], [0x45410037])
+        self.assertEqual([game["id"] for game in games], ["hpcos"])
+        self.assertEqual([int(game["xbe"]["title_id"], 16) for game in games], [0x4541000E])
         self.assertEqual(check.check(b"nope"), (2, "not an XBE"))
 
     def test_real_section_headers_with_fake_data_are_refused(self):
-        game = json.loads((ROOT / "games/hp1/game.json").read_text())
+        game = json.loads((ROOT / "games/hpcos/game.json").read_text())
         sections = [(name, bytes(size), digest) for name, size, digest in game["xbe"]["sections"]]
         result = self.run_probe(self.image(B.fake_xbe(int(game["xbe"]["title_id"], 16), sections)))
         self.assertEqual((result["verdict"], result["game_id"], result["game"]),
-                         ("wrong_edition", "hp1", "Harry Potter Sorcerer's Stone"))
+                         ("wrong_edition", "hpcos", "Harry Potter Chamber of Secrets"))
         self.assertIn("a modified executable", result["message"])
 
     def test_zip_refusal(self):

@@ -170,49 +170,53 @@ class FolderCopyTests(Base):
 
 
 class GameListTests(Base):
-    """--game <id>: only the game's `copy` list from games/<id>/game.json, matched without case."""
+    """--game <id>: the `copy` list of games/<id>/game.json must be on the disc (names matched without case); with
+    `copy_rest` the rest of the disc root is copied too, except the Xbox's own update files."""
     DISC = {
         "default.xbe": b"XBEH" + b"\x01" * 100,
-        "disk.txt": b"1",
-        "cut": {"hpm04a.hog": b"C" * 3000},
-        "movies": {"splashwb.xmv": b"m"},
-        "resource": {"x.hog": b"x", "sub": {"y.hog": b"y"}},
+        "EAMusic": {"m.mus": b"M" * 3000},
+        "EASound": {"s.snd": b"s"},
+        "langtext": {"usa.txt": b"t"},
+        "_USA": {"sub": {"y.gdt": b"y"}},
+        "DiagAlly.geo": b"g",
+        "warner.xmv": b"w",
         "update.xbe": b"XBEH-update",
         "dashupdate.xbe": b"XBEH-dash",
         "$SystemUpdate": {"u.bin": b"u"},
     }
+    GAME_FILES = ["DiagAlly.geo", "EAMusic/m.mus", "EASound/s.snd", "_USA/sub/y.gdt", "default.xbe",
+                  "langtext/usa.txt", "warner.xmv"]
 
     def run_game(self, src, game):
         p = subprocess.run(["/usr/bin/python3", "-I", COPY, "--game", game, src, self.dest], capture_output=True,
                            text=True, timeout=120)
         return p.returncode, p.stdout.splitlines()
 
-    def test_copies_only_the_game_list(self):
-        rc, out = self.run_game(self.image(self.DISC), "hp1")
+    def test_copies_the_game_and_not_the_xbox_update_files(self):
+        rc, out = self.run_game(self.image(self.DISC), "hpcos")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(sorted(tree_files(self.dest)),
-                         ["cut/hpm04a.hog", "default.xbe", "disk.txt", "movies/splashwb.xmv", "resource/sub/y.hog",
-                          "resource/x.hog"])
+        self.assertEqual(sorted(tree_files(self.dest)), sorted(self.GAME_FILES))
         self.assertEqual(out[-1], "PROGRESS 100 Done")
 
     def test_a_folder_source_too(self):
         src = self.path("src")
-        for rel, data in (("default.xbe", b"X"), ("DISK.TXT", b"1"), ("Cut/a.hog", b"c"), ("movies/m.xmv", b"m"),
-                          ("resource/r.hog", b"r"), ("update.xbe", b"U")):
+        for rel, data in (("default.xbe", b"X"), ("eamusic/m.mus", b"m"), ("EASound/s.snd", b"s"),
+                          ("LangText/t.txt", b"t"), ("_usa/u.gdt", b"u"), ("Gringott.snd", b"g"), ("update.xbe", b"U")):
             os.makedirs(os.path.dirname(os.path.join(src, rel)), exist_ok=True)
             with open(os.path.join(src, rel), "wb") as f:
                 f.write(data)
-        rc, out = self.run_game(src, "hp1")
+        rc, out = self.run_game(src, "hpcos")
         self.assertEqual(rc, 0, out)
         self.assertEqual(sorted(tree_files(self.dest)),
-                         ["Cut/a.hog", "DISK.TXT", "default.xbe", "movies/m.xmv", "resource/r.hog"])
+                         ["EASound/s.snd", "Gringott.snd", "LangText/t.txt", "_usa/u.gdt", "default.xbe",
+                          "eamusic/m.mus"])
 
     def test_a_missing_listed_item_fails_and_writes_nothing(self):
         disc = dict(self.DISC)
-        del disc["disk.txt"]
-        rc, out = self.run_game(self.image(disc), "hp1")
+        del disc["EASound"]
+        rc, out = self.run_game(self.image(disc), "hpcos")
         self.assertEqual(rc, 1)
-        self.assertTrue(out[-1].startswith("ERROR ") and "disk.txt" in out[-1], out)
+        self.assertTrue(out[-1].startswith("ERROR ") and "EASound" in out[-1], out)
         self.assertFalse(os.path.exists(self.dest) or os.path.exists(self.dest + ".part"))
 
     def test_an_unknown_game_fails(self):

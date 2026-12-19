@@ -49,6 +49,12 @@ static OverlayRow g_rows[] = {
    "You feel the pad shake when the game asks for it, as on the Xbox.",
    "None. Off keeps the motors still; the game does not notice. Pads without motors never shake.",
    k_off_on, COUNT(k_off_on), 1, 0, 0, "RECOMP_VIBRATION", k_01, vibration_apply, 0, 0, 0, 0, 0},
+  {OV_TWEAKS, 0, "Skip Logo Movies",
+   "Does not play the Warner Bros. and EA logo movies when the game starts.",
+   "At the next start the game skips the two logos and goes on to the story introduction; it and every other movie "
+   "still play.",
+   "None for the game: it carries on as if the logos had played to their end. Read at start: restart the game.",
+   k_off_on, COUNT(k_off_on), 0, 1, 1, "HPCOS_SKIP_LOGOS", k_01, 0, 0, 0, 0, 0, 0},
   ROW_KEYBOARD("Arrows or WASD move Harry and the menus; Enter acts and selects, Esc goes back. The full list is under Controls.")
 };
 

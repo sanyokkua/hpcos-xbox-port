@@ -79,7 +79,7 @@ void nv2a_mtl_set_scene_votes(unsigned cold, unsigned warm) { nv2a_post_set_scen
 static struct {
     int log_creates, trace_budget;
     int overlay_shot, shot_presented, invariant, want_bc, log_tex_changes, cube_maps, stencil_op_zero;
-    int depth_clamp_pixel, clip_cull, poly_offset, slope_by_scale, atest_round;
+    int depth_clamp_pixel, clip_cull, poly_offset, slope_by_scale, atest_round, fog, wdepth, no_alpha_one;
     int draw_stats, fps_log, fps_cap, surf_log, early_cubes, mip_chains, keep_title_filter;
     int probe, instancing;                 /* instancing: 0 off, 1 on, 2 every other frame */
     double compile_wait_ms;
@@ -137,6 +137,9 @@ static void load_options(void)
     Opt.depth_clamp_pixel = env_flag("RECOMP_MTL_ZCLAMP_PIXEL", 1);
     Opt.clip_cull = env_flag("RECOMP_MTL_ZCULL", 1);
     Opt.poly_offset = env_flag("RECOMP_MTL_ZBIAS", 1);
+    Opt.wdepth = env_flag("RECOMP_MTL_WDEPTH", 1);        /* the W-buffer: depth w / zmax (0: z / w) */
+    Opt.no_alpha_one = env_flag("RECOMP_MTL_XALPHA", 1);   /* targets read through a no-alpha format: alpha 1 */
+    Opt.fog = env_flag("RECOMP_MTL_FOG", 1);              /* the NV2A fog unit (0: the raw coordinate) */
     Opt.slope_by_scale = env_flag("RECOMP_MTL_ZSLOPE", 1);
     Opt.atest_round = env_flag("RECOMP_ATEST_ROUND", 1);
     Opt.draw_stats = env_flag("RECOMP_DRAW_STATS", 0);
@@ -583,7 +586,8 @@ static struct {
     XlVertexParams vparams;
     XlPixelParams fparams;
     XlFixedParams fxparams;
-    int vparams_known, fparams_known, fxparams_known;
+    XlFogParams fogparams;
+    int vparams_known, fparams_known, fxparams_known, fogparams_known;
     void *bound_tex[4], *bound_sampler[4];
     void *const_buf;
     NSUInteger const_off;
@@ -1581,7 +1585,7 @@ static void forget_bound_state(void)
     Enc.bias[0] = Enc.bias[1] = NAN;
     Enc.blend_rgba[0] = NAN;
     Enc.scissor_known = 0;
-    Enc.vparams_known = Enc.fparams_known = Enc.fxparams_known = 0;
+    Enc.vparams_known = Enc.fparams_known = Enc.fxparams_known = Enc.fogparams_known = 0;
     memset(Enc.bound_tex, 0, sizeof Enc.bound_tex);
     memset(Enc.bound_sampler, 0, sizeof Enc.bound_sampler);
     Enc.const_buf = NULL;
@@ -1694,7 +1698,71 @@ typedef struct {
     id<MTLSamplerState> sampler[4];
     int self_sample[4];                 /* samples the target it draws into: gets the copy */
     int src_target[4];                  /* the render target a 2D stage samples, -1 none */
+    int no_alpha[4];                    /* a render target read through a format without alpha */
 } StageSet;
+
+/* A render target read through a format without alpha reads alpha 1 (mu_tex_no_alpha): a view of it with alpha
+ * swizzled to one. Made once per target texture; an entry whose texture is gone is free again. */
+static struct {
+    __weak id<MTLTexture> src;
+    __strong id<MTLTexture> view;
+} g_opaque[16];
+
+volatile int nv2a_mtl_quad_clamp;      /* mtl_renderer.h */
+
+/* nv2a_mtl_quad_clamp's screen quad (see mtl_renderer.h). */
+static int screen_quad_uv(const Nv2aRawBatch *b)
+{
+    const uint32_t *regs = b->regs;
+    uint32_t n = b->vertex_count;
+    float uv[12];
+    if (regs[0x30C / 4] || n < 3 || n > 6)
+        return 0;
+    for (int a = 1; a < 16; a++) {
+        if (!((b->attr_present >> a) & 1))
+            continue;
+        if ((b->attr_direct >> a) & 1) {
+            if (b->direct[a].type != 2 || b->direct[a].size != 2)
+                continue;
+            for (uint32_t i = 0; i < n; i++)
+                memcpy(&uv[2 * i], b->direct[a].ptr + (size_t)i * b->direct[a].stride, 8);
+        } else {
+            uint32_t f = regs[0x1760 / 4 + a];        /* SET_VERTEX_DATA_ARRAY_FORMAT: type, size */
+            if ((f & 0xF) != 2 || ((f >> 4) & 0xF) != 2 || !b->attrs)
+                continue;
+            for (uint32_t i = 0; i < n; i++)
+                memcpy(&uv[2 * i], &b->attrs[((size_t)i * 16 + (size_t)a) * 4], 8);
+        }
+        if (mu_unit_span_uv(uv, n))
+            return 1;
+    }
+    return 0;
+}
+
+static id<MTLTexture> opaque_view(id<MTLTexture> src)
+{
+    static unsigned next;
+    int free_slot = -1;
+    id<MTLTexture> v;
+    for (int i = 0; i < 16; i++) {
+        id<MTLTexture> s = g_opaque[i].src;
+        if (s == src)
+            return g_opaque[i].view;
+        if (!s && free_slot < 0)
+            free_slot = i;
+    }
+    v = [src newTextureViewWithPixelFormat:src.pixelFormat textureType:MTLTextureType2D levels:NSMakeRange(0, 1)
+                                    slices:NSMakeRange(0, 1)
+                                   swizzle:MTLTextureSwizzleChannelsMake(MTLTextureSwizzleRed, MTLTextureSwizzleGreen,
+                                                                         MTLTextureSwizzleBlue, MTLTextureSwizzleOne)];
+    if (!v)
+        return src;
+    if (free_slot < 0)
+        free_slot = (int)(next++ % 16u);
+    g_opaque[free_slot].src = src;
+    g_opaque[free_slot].view = v;
+    return v;
+}
 
 static id<MTLSamplerState> plain_sampler(void) { return sampler_for(0, 0, 0, 0, 0, 0); }
 
@@ -1731,6 +1799,7 @@ static void prepare_stage(const Nv2aRawBatch *b, const XlCombState *cs, int t, i
     set->sampler[t] = nil;
     set->self_sample[t] = 0;
     set->src_target[t] = -1;
+    set->no_alpha[t] = 0;
     if (Opt.probe)
         Note.modes_seen[t] |= 1u << xl_stage_mode(cs, t);
     if (kind == XL_SAMPLE_NONE)
@@ -1766,6 +1835,7 @@ static void prepare_stage(const Nv2aRawBatch *b, const XlCombState *cs, int t, i
             float logical_w = (float)rt->title_w / (float)rt->aa_x, logical_h = (float)rt->title_h / (float)rt->aa_y;
             from_target = 1;
             set->src_target[t] = ti;
+            set->no_alpha[t] = Opt.no_alpha_one && mu_tex_no_alpha(color);
             /* the title samples a sub-rectangle of a larger target */
             if ((float)w < logical_w)
                 pp->coord[t][0] *= (float)w / logical_w;
@@ -1822,8 +1892,15 @@ static void prepare_stage(const Nv2aRawBatch *b, const XlCombState *cs, int t, i
             int a = nv2a_vk_aniso;
             aniso = a >= 16 ? 4 : a >= 8 ? 3 : a >= 4 ? 2 : a >= 2 ? 1 : 0;
         }
-        set->sampler[t] = sampler_for(wrap_class(addr_mode & 0xF), wrap_class((addr_mode >> 8) & 0xF), mag_point,
-                                      min_point, !title_filter, aniso);
+        int wu = wrap_class(addr_mode & 0xF), wv = wrap_class((addr_mode >> 8) & 0xF);
+        if (t == 0 && nv2a_mtl_quad_clamp && (addr_mode & 0xF) == 1 && ((addr_mode >> 8) & 0xF) == 1 &&
+            kind == XL_SAMPLE_2D && screen_quad_uv(b)) {
+            static int said;
+            if (!said++)
+                fprintf(stderr, "[metal] 2D screen quad: stage 0 WRAP sampled clamp-to-edge (game layer switch)\n");
+            wu = wv = 2;
+        }
+        set->sampler[t] = sampler_for(wu, wv, mag_point, min_point, !title_filter, aniso);
     }
 }
 
@@ -2419,7 +2496,7 @@ static void apply_fixed_state(id<MTLRenderCommandEncoder> e, const uint32_t *reg
     }
 }
 
-static void fill_pixel_params(XlPixelParams *pp, const uint32_t *regs, uint32_t zmax)
+static void fill_pixel_params(XlPixelParams *pp, const uint32_t *regs, uint32_t zmax, int wdepth)
 {
     uint32_t fog = regs[0x2A8 / 4];                  /* stored ABGR */
     for (int i = 0; i < 8; i++) {
@@ -2438,6 +2515,11 @@ static void fill_pixel_params(XlPixelParams *pp, const uint32_t *regs, uint32_t 
         pp->test[2] = 1.0f;
         pp->zrange[0] = reg_float(regs, 0x394) / (float)zmax;
         pp->zrange[1] = reg_float(regs, 0x398) / (float)zmax;
+    }
+    if (wdepth) {                        /* depth is w: the clip range (window z) does not compare */
+        pp->test[2] = 0.0f;
+        pp->zrange[0] = pp->zrange[1] = 0.0f;
+        pp->zrange[2] = 1.0f / (float)zmax;
     }
 }
 
@@ -2492,6 +2574,7 @@ static void draw_one(const Nv2aRawBatch *b)
     unsigned prog_len = 0;
     XlFixedState fx;
     int fixed_features = 0;
+    unsigned var = 0;                    /* XL_VAR_* */
     RenderTarget *t;
     id<MTLRenderCommandEncoder> e;
     int moved;
@@ -2555,8 +2638,13 @@ static void draw_one(const Nv2aRawBatch *b)
                 used |= 1u << t;
         fixed_features = xl_fixed_capture(regs, used, &fx);   /* lighting, texgen, texture matrix */
     }
-    prog = fixed_features ? mp_program_fixed(&cs, &fx)
-                          : mp_program(&cs, prog_id, prog_len ? b->vp_program + b->vp_start : NULL, prog_len);
+    if (Opt.fog && regs[0x2A4 / 4])
+        var |= XL_VAR_FOG;
+    if (Opt.wdepth && di >= 0 && regs[0x30C / 4] && ((regs[0x290 / 4] >> 16) & 1)) {
+        var |= XL_VAR_WDEPTH;
+    }
+    prog = fixed_features ? mp_program_fixed(&cs, &fx, var)
+                          : mp_program(&cs, prog_id, prog_len ? b->vp_program + b->vp_start : NULL, prog_len, var);
     if (!prog)
         return;
 
@@ -2574,6 +2662,14 @@ static void draw_one(const Nv2aRawBatch *b)
             if (stages.self_sample[s])
                 stages.tex[s] = copy;
     }
+    for (int s = 0; s < 4; s++)
+        if (stages.no_alpha[s] && stages.tex[s] && stages.tex[s] != R.blank2d) {
+            static int said;
+            if (!said++)
+                fprintf(stderr, "[metal] render target read through a format without alpha (stage %d, format %02X): "
+                                "alpha 1\n", s, (regs[(0x1B04u + 0x40u * (uint32_t)s) / 4] >> 8) & 0xFF);
+            stages.tex[s] = opaque_view(stages.tex[s]);
+        }
 
     plan_attributes(b, feed, fmts);
 
@@ -2612,7 +2708,7 @@ static void draw_one(const Nv2aRawBatch *b)
         RenderTarget *st = &g_targets[ti];
         NvPostSurf ps = { st, st->tex, st->store_w, st->store_h, &st->version };
         NvPostDepth pd = { di >= 0 ? g_depths[di].tex : nil, di >= 0 ? g_depths[di].store_w : 0,
-                           di >= 0 ? g_depths[di].store_h : 0 };
+                           di >= 0 ? g_depths[di].store_h : 0, (var & XL_VAR_WDEPTH) != 0 };
         nv2a_post_scene_draw(&ps, di >= 0 ? &pd : NULL, regs);
     }
 
@@ -2648,7 +2744,16 @@ static void draw_one(const Nv2aRawBatch *b)
             Enc.fxparams_known = 1;
         }
     }
-    fill_pixel_params(&pp, regs, zmax);
+    if (var & XL_VAR_FOG) {
+        XlFogParams gp;
+        xl_fog_fill(regs, &gp);
+        if (!Enc.fogparams_known || memcmp(&gp, &Enc.fogparams, sizeof gp)) {
+            [e setVertexBytes:&gp length:sizeof gp atIndex:19];
+            Enc.fogparams = gp;
+            Enc.fogparams_known = 1;
+        }
+    }
+    fill_pixel_params(&pp, regs, zmax, (var & XL_VAR_WDEPTH) != 0);
     if (!Enc.fparams_known || memcmp(&pp, &Enc.fparams, sizeof pp)) {
         [e setFragmentBytes:&pp length:sizeof pp atIndex:0];
         Enc.fparams = pp;
@@ -3089,14 +3194,20 @@ static void write_texture_bmp(id<MTLTexture> tex, const char *path)
 }
 
 static id<MTLTexture> g_fxaa_target;
+static int overlay_on(void);
+static void dump_composed(const char *path);
 
-/* The presented target as the game drew it, plus (FXAA on) its FXAA + gamma copy. */
+/* The presented target as the game drew it (with the video overlay over it while one shows), plus (FXAA on) its
+ * FXAA + gamma copy. */
 static void dump_shown(const char *stem)
 {
     char path[700];
     RenderTarget *t = &g_targets[R.shown_target];
     snprintf(path, sizeof path, "%s.bmp", stem);
-    write_texture_bmp(t->tex, path);
+    if (overlay_on())
+        dump_composed(path);
+    else
+        write_texture_bmp(t->tex, path);
     if (nv2a_post_fxaa_on()) {
         if (!g_fxaa_target || g_fxaa_target.width != t->store_w || g_fxaa_target.height != t->store_h)
             g_fxaa_target = new_texture(MTLPixelFormatBGRA8Unorm, t->store_w, t->store_h,
@@ -3264,8 +3375,14 @@ static struct {
     uint32_t w, h;
     double last_ms;
     int was_showing;                  /* shown at the last overlay tick */
-    int said_key, said_in, said_fmt, said_span;
+    int said_key, said_in, said_fmt, said_span, said_on, said_this;   /* said_this: this showing was logged */
+    uint32_t presents;                /* presents by overlay_tick (no flips): they number the frame dumps then */
 } Ov;
+
+static int overlay_on(void)
+{
+    return Ov.regs && pvideo_showing(Ov.regs);
+}
 
 #define PVIDEO_RAM_BYTES 0x04000000u  /* 64 MB: the retail console's RAM */
 
@@ -3327,6 +3444,11 @@ static int overlay_upload(void)
             return 0;
     }
     [tex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:Ov.rows bytesPerRow:(NSUInteger)w * 4];
+    if (!Ov.said_this && Ov.said_on < 20) {
+        Ov.said_this = 1;
+        Ov.said_on++;
+        SAY("video overlay: showing %ux%u (surface %08X)\n", w, h, phys);
+    }
     return 1;
 }
 
@@ -3360,6 +3482,23 @@ static int overlay_draw(id<MTLTexture> dst, MTLViewport area, double frame_w, do
                         0, 1 };
     textured_quad(Ov.tex[R.cur], dst, 0, uv, at, 0, QUAD_PRESENT);
     return 1;
+}
+
+/* A frame dump as the player sees it: the shown target (black 640x480 before the first one) with the video overlay
+ * drawn over it, at the target's stored size. */
+static void dump_composed(const char *path)
+{
+    static id<MTLTexture> out;
+    RenderTarget *t = R.drawn && R.shown_target >= 0 ? &g_targets[R.shown_target] : NULL;
+    uint32_t w = t ? t->store_w : 640, h = t ? t->store_h : 480;
+    MTLViewport all = { 0, 0, w, h, 0, 1 };
+    if (!out || out.width != w || out.height != h)
+        out = new_texture(MTLPixelFormatBGRA8Unorm, w, h, MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget);
+    if (!out)
+        return;
+    textured_quad(t ? t->tex : nil, out, 0, kWholeUV, all, 1, QUAD_PLAIN);
+    overlay_draw(out, all, t ? (double)t->title_w / t->aa_x : 640, t ? (double)t->title_h / t->aa_y : 480);
+    write_texture_bmp(out, path);
 }
 
 /* Present the shown picture (and the video overlay over it). 0: no drawable; 1: presented; 2: with the overlay. */
@@ -3447,11 +3586,13 @@ static void print_notes(void)
 {
     for (; Note.fog_shown < Note.fog_count; Note.fog_shown++) {
         const uint32_t *f = Note.fog[Note.fog_shown];
-        fprintf(stderr, "[metal] fog unit enabled (mode %X gen %X params %X %X): not emulated\n", f[0], f[1], f[2], f[3]);
+        fprintf(stderr, "[metal] fog unit enabled (mode %X gen %X params %X %X)%s\n", f[0], f[1], f[2], f[3],
+                Opt.fog ? "" : ": not emulated (RECOMP_MTL_FOG=0)");
     }
     if (Note.wbuf && !Note.wbuf_shown) {
         Note.wbuf_shown = 1;
-        fprintf(stderr, "[metal] W-buffer depth in use (CONTROL0 %08X): depth is stored as z/w\n", Note.wbuf_ctl);
+        fprintf(stderr, "[metal] W-buffer depth in use (CONTROL0 %08X): depth is %s\n", Note.wbuf_ctl,
+                Opt.wdepth ? "w / zmax" : "stored as z/w (RECOMP_MTL_WDEPTH=0)");
     }
     if (Note.poly && !Note.poly_shown) {
         Note.poly_shown = 1;
@@ -3669,6 +3810,8 @@ static void overlay_tick(volatile uint32_t *regs)
 
     Ov.regs = regs;
     showing = pvideo_showing(regs);
+    if (!showing)
+        Ov.said_this = 0;
     if (R.headless || (!showing && !Ov.was_showing))
         return;
     now = now_ms();
@@ -3683,6 +3826,14 @@ static void overlay_tick(volatile uint32_t *regs)
         release_held();
         close_render();
         close_blit();
+        /* RECOMP_GL_DUMP: with no flips R.frame stands still, so these dumps are numbered by the frame and the
+         * overlay's presents since (<stem><frame>_ov<present>) */
+        if (showing && Opt.dump_stem[0] && ++Ov.presents % (uint32_t)Opt.dump_period == 0) {
+            char path[700];
+            snprintf(path, sizeof path, "%s%05u_ov%05u.bmp", Opt.dump_stem, R.frame, Ov.presents);
+            dump_composed(path);
+            nv2a_ft_dump_written();
+        }
         shown = present();
         if (shown == 2) {                    /* a shot asked for now is the movie frame on screen */
             pthread_mutex_lock(&g_shot_lock);

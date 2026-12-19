@@ -208,32 +208,32 @@ class OldLayout(Base):
     def setUp(self):
         super().setUp()
         kit = os.path.join(self.t, "kit")
-        write(os.path.join(kit, "games", "hp1", "game.json"), '{"title": "Harry Potter Sorcerer\'s Stone"}')
+        write(os.path.join(kit, "games", "hpcos", "game.json"), '{"title": "Harry Potter Chamber of Secrets"}')
         os.makedirs(os.path.join(kit, "mac"))
         shutil.copy2(os.path.join(os.path.dirname(SCRIPT), "..", "mac", "migrate_settings.py"), os.path.join(kit, "mac"))
-        self.env = dict(self.env, PORT_KIT=kit, PORT_GAME="hp1")
-        self.root = os.path.join(self.env["HOME"], "Library", "Application Support", "Harry Potter Sorcerer's Stone")
+        self.env = dict(self.env, PORT_KIT=kit, PORT_GAME="hpcos")
+        self.root = os.path.join(self.env["HOME"], "Library", "Application Support", "Harry Potter Chamber of Secrets")
 
     def test_saves_settings_and_build_folder(self):
         data, saves = self.env["PORT_DATA"], self.env["PORT_SAVES"]
-        write(os.path.join(data, "UDATA", "45410037", "TitleMeta.xbx"), "old meta")
-        write(os.path.join(data, "UDATA", "45410037", "SAVE1", "SaveMeta.xbx"), "save one")
-        write(os.path.join(data, "TDATA", "45410037", "t.bin"), "t")
-        write(os.path.join(saves, "xboxrecomp", "UDATA", "45410037", "TitleMeta.xbx"), "new meta")
+        write(os.path.join(data, "UDATA", "4541000e", "TitleMeta.xbx"), "old meta")
+        write(os.path.join(data, "UDATA", "4541000e", "SAVE1", "SaveMeta.xbx"), "save one")
+        write(os.path.join(data, "TDATA", "4541000e", "t.bin"), "t")
+        write(os.path.join(saves, "xboxrecomp", "UDATA", "4541000e", "TitleMeta.xbx"), "new meta")
         write(os.path.join(saves, "xboxrecomp", "UserData", "u.sav"), "u")
         write(os.path.join(self.root, "player", "settings.ini"), "scale=150\npicture=fill\n")
         write(os.path.join(self.root, "build", "progress.txt"), "100")
         rc, out = bash("migrate_old_layout", self.env)
         self.assertEqual(rc, 0, out)
         self.assertTrue(all(l.startswith("LOG ") for l in out), out)
-        u = os.path.join(saves, "xboxrecomp", "UDATA", "45410037")
+        u = os.path.join(saves, "xboxrecomp", "UDATA", "4541000e")
         self.assertEqual(read(os.path.join(u, "SAVE1", "SaveMeta.xbx")), "save one")
         self.assertEqual(read(os.path.join(u, "TitleMeta.xbx")), "new meta")                 # never overwritten
-        self.assertEqual(read(os.path.join(data, "UDATA", "45410037", "TitleMeta.xbx")), "old meta")   # kept there
-        self.assertEqual(read(os.path.join(saves, "xboxrecomp", "TDATA", "45410037", "t.bin")), "t")
+        self.assertEqual(read(os.path.join(data, "UDATA", "4541000e", "TitleMeta.xbx")), "old meta")   # kept there
+        self.assertEqual(read(os.path.join(saves, "xboxrecomp", "TDATA", "4541000e", "t.bin")), "t")
         self.assertFalse(os.path.exists(os.path.join(data, "TDATA")))                          # emptied, removed
         self.assertEqual(read(os.path.join(saves, "xboxrecomp", "UserData", "u.sav")), "u")
-        self.assertIn("HP1_SCALE=200", read(os.path.join(self.root, "player", "settings.ini")))
+        self.assertIn("HPCOS_SCALE=150", read(os.path.join(self.root, "player", "settings.ini")))
         self.assertTrue(os.path.exists(os.path.join(self.root, "player", "settings-0.1.ini")))
         self.assertFalse(os.path.exists(os.path.join(self.root, "build")))
         # once: a second run finds nothing to do

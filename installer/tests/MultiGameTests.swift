@@ -56,7 +56,7 @@ struct MultiGameConfigTests {
     @Test func thePortsConfigMatchesTheGameFiles() throws {
         let installer = Fixtures.dir.deletingLastPathComponent().deletingLastPathComponent()
         let c = try PortConfig.load(from: installer.appendingPathComponent("installer.json"))
-        #expect(c.schema == 2 && c.prefix == "HP1")
+        #expect(c.schema == 2 && c.prefix == "HPCOS")
         let version = try String(contentsOf: installer.deletingLastPathComponent().appendingPathComponent("VERSION"), encoding: .utf8)
         #expect(c.version == version.trimmingCharacters(in: .whitespacesAndNewlines))
         // 0.1.x kept the game's own saves in game/UDATA and game/TDATA: Remove and rollback must never delete them

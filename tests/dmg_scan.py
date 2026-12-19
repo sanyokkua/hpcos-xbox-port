@@ -30,7 +30,8 @@ KIT_MUST_HAVE = ("kit/bin/probe", "kit/bin/install_steps.sh", "kit/mac/xdvdfs.py
                  "kit/VERSION")
 READY_GAME_MUST_HAVE = ("lift/seed_functions.json", "lift/hooks.c", "lift/lift.env", "lib/link.txt", "lib/cflags.txt")
 BAD_NAMES = ("*.xbe", "default.xbe", "*.bin", "*.bfs", "*.fsb", "*.xmv", "*.hog", "*.thp", "*.awd", "*.bum", "*.btv", "*.bgv", "*.rws",
-             "*.lwd", "*.hwd", "*.m2v", "*.xwb", "*.iso", "*.xiso", "*.icns", "*.pyc", "recomp_dispatch*", "recomp_*.o")
+             "*.lwd", "*.hwd", "*.m2v", "*.xwb", "*.geo", "*.gdt", "*.snd", "*.sdt", "*.xbx", "*.fat", "*.iso", "*.xiso",
+             "*.icns", "*.pyc", "recomp_dispatch*", "recomp_*.o")
 LIFTED_C = "recomp_*.c"
 
 failed = False

@@ -480,14 +480,6 @@
   "note": "reached only through a pointer (indirect call target)"
  },
  {
-  "start": "0x0008F8E3",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_0008F230,sub_0008F340)"
- },
- {
-  "start": "0x0008F8E6",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_0008F230,sub_0008F340)"
- },
- {
   "start": "0x0008F9A0",
   "note": "reached only through a pointer (indirect call target)"
  },
@@ -684,30 +676,6 @@
   "note": "call/jmp target the scan missed (was an unresolved no-op stub); after nop/ret padding"
  },
  {
-  "start": "0x000CEF75",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_000CE650,sub_000CEA30)"
- },
- {
-  "start": "0x000CEF76",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_000CE650,sub_000CEA30)"
- },
- {
-  "start": "0x000CF086",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a jump into another function, from sub_000CF11A)"
- },
- {
-  "start": "0x000CF0AE",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: code outside every detected function, from sub_000CEFA0,sub_000CF000)"
- },
- {
-  "start": "0x000CF266",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_000CEFA0)"
- },
- {
-  "start": "0x000CF4B0",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_000CF280)"
- },
- {
   "start": "0x000CF817",
   "note": "shared tail / jump target the disassembler missed (was an empty stub)"
  },
@@ -746,10 +714,6 @@
  {
   "start": "0x000D5540",
   "note": "function start after nop padding, swallowed by the previous function (was an unresolved no-op stub)"
- },
- {
-  "start": "0x000D6B11",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_000D5DF0,sub_000D6610)"
  },
  {
   "start": "0x000D9E00",
@@ -794,34 +758,6 @@
  {
   "start": "0x000E7915",
   "note": "jump target the disassembler missed (was an empty stub)"
- },
- {
-  "start": "0x000E9956",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a jump into another function, from sub_000E999F)"
- },
- {
-  "start": "0x000E9966",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: code outside every detected function, from sub_000E9690,sub_000E9730,sub_000E97C0,sub_000E9850,sub_000E98D0)"
- },
- {
-  "start": "0x000E99D9",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a jump into another function, from sub_000E9A16)"
- },
- {
-  "start": "0x000E99DF",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a jump into another function, from sub_000E9A16)"
- },
- {
-  "start": "0x000E9A4C",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a jump into another function, from sub_000E999F)"
- },
- {
-  "start": "0x000E9A54",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: code outside every detected function, from sub_000E9A16)"
- },
- {
-  "start": "0x000E9A5A",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_000E9690,sub_000E9730,sub_000E97C0,sub_000E9850)"
  },
  {
   "start": "0x000E9BB0",
@@ -912,18 +848,6 @@
   "note": "static code-pointer scan 2026-10-13"
  },
  {
-  "start": "0x000FCE2A",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: code outside every detected function, reached from sub_000FC980)"
- },
- {
-  "start": "0x000FCE2E",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: code outside every detected function, reached from sub_000FC980)"
- },
- {
-  "start": "0x000FCE2F",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: code outside every detected function, reached from sub_000FC980)"
- },
- {
   "start": "0x000FD7B0",
   "note": "reached only through a pointer (indirect call target)"
  },
@@ -974,18 +898,6 @@
  {
   "start": "0x00104E60",
   "note": "reached only through a pointer (indirect call target)"
- },
- {
-  "start": "0x00105D57",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a jump into another function, from sub_00105F20)"
- },
- {
-  "start": "0x00106547",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_00105A80)"
- },
- {
-  "start": "0x00106548",
-  "note": "jump target the lifter missed (stubcheck 2026-12-19: a shared tail inside another function, reached from sub_00105A80)"
  },
  {
   "start": "0x00107497",

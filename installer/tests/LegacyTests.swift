@@ -113,7 +113,7 @@ struct LegacyTests {
         #expect(!r.d.exists(r.player + "/game"))
     }
 
-    /// The upgrade path of a port whose old installer kept saves both in saves/ and in the data folder (HP1 0.1.x):
+    /// The upgrade path of a port whose old installer kept saves both in saves/ and in the data folder (HP1 and Chamber of Secrets 0.1.x):
     /// a Rebuild, then a Remove without the tick, never touch either, nor the settings in player/.
     @Test func legacyRebuildThenRemoveKeepsSavesAndSettings() throws {
         let r = Rig(); r.oldInstall()

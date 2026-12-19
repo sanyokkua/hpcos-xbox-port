@@ -20,7 +20,8 @@ while IFS= read -r -d '' f; do
     upstream/*|engine/gen/*|gen/*|*/gen/*|mirror/*|game/*|build/*|logs/*|private/*|.venv/*) bad "not ours to publish: $f" ;;
     *.iso|*.xiso|*.xbe|*.bin|*.xmv|*.bundle|*.dmg) bad "a game or binary file: $f" ;;
     *.bfs|*.fsb|*.xwb|*.bed|*.hog|*.thp) bad "a game data file: $f" ;;
-    cut/*|movies/*|resource/*|disk.txt) bad "HP1's disc folders and files are not ours to publish: $f" ;;
+    *.geo|*.GEO|*.gdt|*.GDT|*.snd|*.SND|*.sdt|*.SDT|*.xbx|*.fat|*.scc) bad "a game data file: $f" ;;
+    EAMusic/*|EASound/*|langtext/*|_[A-Z][A-Z]/*|_[A-Z][A-Z][A-Z]/*) bad "the disc's folders are not ours to publish: $f" ;;
     *recomp_[0-9][0-9][0-9][0-9].c|*recomp_dispatch.c|*recomp_stubs*.c) bad "generated code: $f" ;;
   esac
   [ -f "$f" ] || continue

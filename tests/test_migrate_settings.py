@@ -16,12 +16,12 @@ sys.path.insert(0, os.path.join(HERE, "..", "mac"))
 import migrate_settings as ms  # noqa: E402
 
 TOOL = os.path.join(HERE, "..", "mac", "migrate_settings.py")
-OPTIONS = os.path.join(HERE, "..", "games", "hp1", "options.cpp")
+OPTIONS = os.path.join(HERE, "..", "games", "hpcos", "options.cpp")
 ENGINE_ROWS = os.path.join(HERE, "..", "games", "common", "engine_rows.inc")
 
-# the keys and values of a real 0.1.5 run's "[overlay] settings:" line (the defaults of 0.1.x)
+# the 0.1.x defaults (the settings.ini a 0.1.3 install wrote, 2026-12-19, with scale at its code default)
 OLD_DEFAULTS = ("fullscreen=1\nscale=300\npicture=fit\nfxaa=1\naniso=16\neffects=bloom\ngamma=original\nvolume=100\n"
-                "vibration=100\nkeyboard=1\nskip_logos=0\nskip_cutscenes=0\nfast_saves=0\nfps_counter=0\n")
+                "vibration=100\nkeyboard=1\nskip_logos=0\nskip_cutscenes=1\nfps_counter=0\n")
 # the same file after the player changed two settings (0.1.x wrote every key once any one changed)
 OLD_CHANGED = OLD_DEFAULTS.replace("scale=300", "scale=400").replace("gamma=original", "gamma=warm")
 
@@ -36,7 +36,7 @@ class Convert(unittest.TestCase):
         """Owner's decision (2026-12-19): only what the player changed in 0.1 is carried over."""
         self.assertEqual(ms.convert(ms.read_ini(OLD_DEFAULTS)), ([], []))
         new, left = ms.convert(ms.read_ini(OLD_CHANGED))
-        self.assertEqual(new, [("HP1_SCALE", "400"), ("RECOMP_GAMMA", "warm")])
+        self.assertEqual(new, [("HPCOS_SCALE", "400"), ("RECOMP_GAMMA", "warm")])
         self.assertEqual(left, [])
         # the same value written another way is still the default
         self.assertEqual(ms.convert(ms.read_ini("picture=FIT\nfxaa=on\nvibration=100.0\n")), ([], []))
@@ -50,30 +50,32 @@ class Convert(unittest.TestCase):
 
     def test_changed_values(self):
         old = ms.read_ini("fullscreen=0\nscale=150\npicture=fill\naniso=0\neffects=ssao\nvolume=44\nvibration=0\n"
-                          "keyboard=2\nskip_logos=1\nfast_saves=1\nfps_counter=1\n")
+                          "keyboard=2\nskip_logos=1\nskip_cutscenes=0\nfps_counter=1\n")
         new = dict(ms.convert(old)[0])
         self.assertEqual(new["RECOMP_FULLSCREEN"], "0")
-        self.assertEqual(new["HP1_SCALE"], "200")          # 1.5x: halves go up
+        self.assertEqual(new["HPCOS_SCALE"], "150")          # 0.2 has 1.5x too
         self.assertEqual(new["RECOMP_SCREEN"], "screen")
-        self.assertEqual(new["HP1_ANISO"], "1")            # Off
+        self.assertEqual(new["HPCOS_ANISO"], "1")            # Off
         self.assertEqual(new["RECOMP_EFFECTS"], "bloom")   # no AO in 0.2
         self.assertEqual(new["RECOMP_VOLUME"], "40")
         self.assertEqual(new["RECOMP_VIBRATION"], "0")
         self.assertEqual(new["RECOMP_KEYBOARD"], "2")
-        self.assertEqual(new["HP1_SKIP_SAVE_MESSAGES"], "1")
+        self.assertEqual(new["HPCOS_SKIP_LOGOS"], "1")
+        self.assertEqual(new["HPCOS_SKIP_CUTSCENES"], "0")   # 0.1 had it on by default
 
     def test_scale_steps(self):
         self.assertEqual([ms.scale(v) for v in ("100", "150", "200", "300", "400", "1000", "0", "x")],
-                         ["100", "200", "200", "300", "400", "800", None, None])
+                         ["100", "150", "200", "300", "400", "800", None, None])
+        self.assertEqual([ms.scale(v) for v in ("125", "350", "175")], ["150", "400", "200"])   # between: larger
 
     def test_unknown_keys_and_values_are_left_out(self):
         new, left = ms.convert(ms.read_ini("gamma=purple\nframe_rate=60\npicture=wide\nscale=400\n"))
-        self.assertEqual(new, [("HP1_SCALE", "400")])
+        self.assertEqual(new, [("HPCOS_SCALE", "400")])
         self.assertEqual(left, ["frame_rate", "gamma", "picture"])
 
     def test_every_value_written_is_a_choice_of_the_0_2_row(self):
         """The overlay drops a value that is not one of its row's choices; each mapped value must be one."""
-        src = read(OPTIONS) + read(ENGINE_ROWS)
+        src = read(OPTIONS) + read(ENGINE_ROWS).replace('P "_', '"HPCOS_')   # ROW_x(P) with P = "HPCOS"
         arrays = dict(re.findall(r'k_(\w+)\[[^\]]*\]\s*=\s*\{([^}]*)\}', src))
         rows = re.findall(r'"([A-Z0-9_]+)",\s*k_(\w+),\s*\w+', src)
         choices = {key: re.findall(r'"([^"]*)"', arrays[arr]) for key, arr in rows if arr in arrays}
@@ -111,17 +113,17 @@ class Migrate(unittest.TestCase):
         self.assertIn("left out: frame_rate", out[0])
         self.assertEqual(read(self.backup), OLD_CHANGED + "frame_rate=60\n")
         new = read(self.ini)
-        self.assertTrue(new.startswith("; Harry Potter Sorcerer's Stone\n"))
-        self.assertIn("HP1_SCALE=400\n", new)
+        self.assertTrue(new.startswith("; Harry Potter Chamber of Secrets\n"))
+        self.assertIn("HPCOS_SCALE=400\n", new)
         self.assertNotIn("RECOMP_SCREEN", new)                 # Fit was the 0.1 default: 0.2's Screen applies
         self.assertNotIn("frame_rate", new)
         # once: a second run (the player changed a setting since) changes nothing
-        self.write(new + "HP1_SCALE=800\n")
+        self.write(new + "HPCOS_SCALE=800\n")
         self.assertEqual(self.run_tool(), [])
-        self.assertIn("HP1_SCALE=800", read(self.ini))
+        self.assertIn("HPCOS_SCALE=800", read(self.ini))
 
     def test_a_0_2_file_is_left_alone(self):
-        self.write("; Harry Potter Sorcerer's Stone\nHP1_SCALE=400\nscale=100\n")
+        self.write("; Harry Potter Chamber of Secrets\nHPCOS_SCALE=400\nscale=100\n")
         self.assertEqual(self.run_tool(), [])
         self.assertFalse(os.path.exists(self.backup))
 
@@ -137,7 +139,7 @@ class Migrate(unittest.TestCase):
         self.write(OLD_CHANGED)
         self.assertEqual(len(self.run_tool()), 1)
         self.assertEqual(read(self.backup), OLD_CHANGED)
-        self.assertIn("HP1_SCALE=400", read(self.ini))
+        self.assertIn("HPCOS_SCALE=400", read(self.ini))
 
     def test_a_folder_that_cannot_be_written_logs_and_exits_0(self):
         self.write(OLD_CHANGED)
@@ -150,7 +152,7 @@ class Migrate(unittest.TestCase):
         self.assertFalse(os.path.exists(self.backup))
         os.chmod(self.player, 0o755)                # the next run tries again
         self.assertEqual(len(self.run_tool()), 1)
-        self.assertIn("HP1_SCALE=400", read(self.ini))
+        self.assertIn("HPCOS_SCALE=400", read(self.ini))
 
 
 if __name__ == "__main__":
