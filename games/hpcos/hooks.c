@@ -7,6 +7,7 @@
 #define RECOMP_GENERATED_CODE 1   /* the register names (eax, esp, ...) */
 #include "recomp_funcs.h"
 #include "xdk/xdk_hooks.h"
+#include "hpcos.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -40,6 +41,133 @@ void sub_00139690(void) { xdk_d3d_pgraph(sub_00139690_gen); }
 void sub_00138AC2(void) { xdk_d3d_dac_palette(sub_00138AC2_gen); }
 void sub_001465D2(void) { xdk_dsound_dsp_post(sub_001465D2_gen); }
 void sub_0014CBAD(void) { xdk_ac97_reset(&k_xdk); }
+
+/* ---- file cache and loaders (filecache.c) ------------------------------------------------------------------------ */
+
+extern void sub_001133F0_gen(void);   /* queue a read (request, buffer...) */
+void sub_001133F0(void)
+{
+    uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4), a1 = MEM32(esp + 8);
+    sub_001133F0_gen();
+    if (hpcos_fc_trace()) fprintf(stderr, "[fc] queue(%08X,%08X) from %08X -> %08X\n", a0, a1, ret, eax);
+}
+
+extern void sub_00113090_gen(void);   /* every queue function allocates its request here */
+void sub_00113090(void)
+{
+    hpcos_fc_request_alloc();
+    sub_00113090_gen();
+}
+
+extern void sub_00112E20_gen(void);   /* hook a callback to a request */
+void sub_00112E20(void)
+{
+    uint32_t ret = MEM32(esp), h = MEM32(esp + 4), cb = MEM32(esp + 8);
+    sub_00112E20_gen();
+    if (hpcos_fc_trace()) fprintf(stderr, "[fc] hook(%08X,%08X) from %08X -> %08X\n", h, cb, ret, eax);
+    hpcos_fc_hooked();
+}
+
+extern void sub_00114EB0_gen(void);   /* called at the top of the worker's loop (return 0x1125DE), before its lock */
+void sub_00114EB0(void)
+{
+    if (MEM32(esp) == 0x001125DEu)
+        hpcos_fc_worker_top();
+    sub_00114EB0_gen();
+}
+
+/* The worker's wait for work (from 0x112636 when its queue is empty, return 0x11263B): WaitForSingleObject(event)
+ * with a timeout (filecache.c) instead of INFINITE. Other callers keep INFINITE. */
+extern void sub_0010E5D2(void);       /* WaitForSingleObject, stdcall */
+void sub_00114A10(void)
+{
+    uint32_t ret = MEM32(esp), h = MEM32(MEM32(esp + 4) + 4);
+    esp -= 4; MEM32(esp) = ret == 0x0011263Bu ? hpcos_fc_wait_ms() : 0xFFFFFFFFu;
+    esp -= 4; MEM32(esp) = h;
+    esp -= 4; MEM32(esp) = 0x00114A1Fu;     /* the title's own return address after its call */
+    sub_0010E5D2();                         /* pops the return address and the 2 arguments */
+    esp += 4;                               /* our own return */
+}
+
+/* The other status polls end the hold too (filecache.c). */
+extern void sub_001129D0_gen(void);
+void sub_001129D0(void) { hpcos_fc_moves_on(); sub_001129D0_gen(); }
+extern void sub_00112BA0_gen(void);
+void sub_00112BA0(void) { hpcos_fc_moves_on(); sub_00112BA0_gen(); }
+extern void sub_001138B0_gen(void);
+void sub_001138B0(void) { hpcos_fc_moves_on(); sub_001138B0_gen(); }
+
+/* The loaders' callbacks: every callback of this shape in the title (a scan for cmp [esp+8],1 / mov [state],n / call
+ * 0x112BA0): the boot loader's state [0x1BE8C8] and the level loader's [0x436F2C]. Written out one by one: the lifter
+ * finds overrides by their definitions. */
+extern void sub_000163E0_gen(void);
+void sub_000163E0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 4, 0, 0x00436F60u); else sub_000163E0_gen(); }
+extern void sub_00016410_gen(void);
+void sub_00016410(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 1, 0x00436F40u, 0); else sub_00016410_gen(); }
+extern void sub_00016440_gen(void);
+void sub_00016440(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 5, 0, 0); else sub_00016440_gen(); }
+extern void sub_00016460_gen(void);
+void sub_00016460(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 9, 0, 0x00436F60u); else sub_00016460_gen(); }
+extern void sub_00016490_gen(void);
+void sub_00016490(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 7, 0x00436F44u, 0); else sub_00016490_gen(); }
+extern void sub_000164C0_gen(void);
+void sub_000164C0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 8, 0, 0); else sub_000164C0_gen(); }
+extern void sub_000164E0_gen(void);
+void sub_000164E0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 12, 0x00436F58u, 0); else sub_000164E0_gen(); }
+extern void sub_00016510_gen(void);
+void sub_00016510(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 15, 0, 0); else sub_00016510_gen(); }
+extern void sub_00016530_gen(void);
+void sub_00016530(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 20, 0, 0); else sub_00016530_gen(); }
+extern void sub_00016550_gen(void);
+void sub_00016550(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 19, 0, 0); else sub_00016550_gen(); }
+extern void sub_00016570_gen(void);
+void sub_00016570(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 17, 0x00436F5Cu, 0); else sub_00016570_gen(); }
+extern void sub_000165A0_gen(void);
+void sub_000165A0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 18, 0, 0); else sub_000165A0_gen(); }
+
+/* ---- saves ------------------------------------------------------------------------------------------------------- */
+
+/* HPCOS_SAVE_LOG=1: free space for a save (0x16D40 -> 1 enough), blocks short (0x18AD0(blocks) -> needed - free), saves
+ * whose name is not POTTER A/B/C (0x18570, normally 0). */
+extern void sub_00016D40_gen(void);
+void sub_00016D40(void)
+{
+    uint32_t ret = MEM32(esp);
+    sub_00016D40_gen();
+    if (hpcos_save_log()) fprintf(stderr, "[save] enough space for a save? %d (from %08X)\n", (int)eax, ret);
+}
+extern void sub_00018AD0_gen(void);
+void sub_00018AD0(void)
+{
+    uint32_t ret = MEM32(esp), need = MEM32(esp + 4);
+    sub_00018AD0_gen();
+    if (hpcos_save_log()) fprintf(stderr, "[save] blocks: need %u, short by %d (from %08X)\n", need, (int)eax, ret);
+}
+extern void sub_00018570_gen(void);
+void sub_00018570(void)
+{
+    uint32_t ret = MEM32(esp);
+    sub_00018570_gen();
+    if (hpcos_save_log()) fprintf(stderr, "[save] saves with other names: %d (from %08X)\n", (int)eax, ret);
+}
+
+/* The save slot (picked at New Game; -1: "started without the save option"; a save scroll does nothing then, 0x80EB0).
+ * The game systems' init (0x4ABF0, from the game mode's init 0x34D00) sets it to -1 with the rest; in play it is kept
+ * (an owner's game, after the Burrow's End Day, had saving off and its scrolls did nothing). HPCOS_KEEP_SLOT=0: the
+ * title's way. */
+extern void sub_0004ABF0_gen(void);
+void sub_0004ABF0(void)
+{
+    uint32_t slot = MEM32(HPCOS_SAVE_SLOT), link = MEM32(HPCOS_HARRY_LINK);
+    int in_play = link && MEM32(link + 0xAC);
+    sub_0004ABF0_gen();
+    fprintf(stderr, "[save] game systems init: slot %d -> %d (in play: %d)\n", (int)slot, (int)MEM32(HPCOS_SAVE_SLOT),
+            in_play);
+    if (hpcos_keep_slot() && slot != 0xFFFFFFFFu && in_play) {
+        MEM32(HPCOS_SAVE_SLOT) = slot;
+        fprintf(stderr, "[save] slot %d kept\n", (int)slot);
+    }
+}
 
 /* Guest addresses the game's own C code answers for indirect calls (none). */
 recomp_func_t recomp_lookup_manual(uint32_t va)

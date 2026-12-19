@@ -1,0 +1,166 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 sanyokkua and contributors. MIT License (see LICENSES/MIT.txt).
+ *
+ * filecache.c -- the file cache's and the loaders' ordering fixes, and the save diagnostics (hooks.c calls these).
+ *
+ * File cache: the console's DVD latency between "queue a read" and "register its callback". The cache's worker thread
+ * (0x1146C0, loop 0x1125A0) serves read requests that a game thread queues (0x1133F0 and its siblings, each allocating
+ * its request in 0x113090) and then hooks with 0x112E20(request, callback). The hook finds the request queued, in
+ * progress, or finished-but-not-reaped and attaches or calls the callback; a request the worker has already reaped
+ * gets none, and the reader that chains 8 KB chunks through that callback (0x1136C0) never finishes: the main thread
+ * polls it for good (a hang at a loading screen, about 1 boot in 8 in 0.1.0). On the console the worker blocks on the
+ * DVD for milliseconds, so the hook always came first; here reads complete at once. So while the main thread is
+ * between the two calls, the worker waits at the top of its loop (before it takes the queue's lock), 200 ms at most.
+ * The main thread also queues reads it only polls: its next file-cache call (another request, a status poll) ends the
+ * hold, as a hold kept to the bound starved the menu music. HPCOS_CACHE_HOLD=0 turns it off.
+ *
+ * The worker's wait for work (0x114A10) becomes 50 ms waits: a wake-up lost between the queue's SetEvent and the wait
+ * left the main thread polling a request nobody served; a timeout only sends the worker round its loop.
+ * HPCOS_FC_WAIT_MS=0: INFINITE as the title.
+ *
+ * Loader callbacks: the boot loader's and the level loader's file-cache callbacks (cb(id, status, value), cdecl, on the
+ * worker thread) published the loader's next state first, then released the request (0x112BA0, which blocks on the
+ * cache's lock) and stored its result. The main thread saw the new state, read the previous file's id and seeked a
+ * closed file (a stall at boot, about 1 in 15-30). Same work, state last. HPCOS_LOADER_ORDER=0: the title's order. */
+#define RECOMP_GENERATED_CODE 1
+#include "recomp_funcs.h"
+#include "hpcos.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
+
+extern int xbox_gil_suspend(void);
+extern void xbox_gil_resume(int depth);
+
+static int env_on(const char *name, int dflt)
+{
+    const char *e = getenv(name);
+    return e && *e ? *e != '0' : dflt;
+}
+
+static uint64_t now_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static pthread_t g_main;
+static int g_main_set;
+void hpcos_mark_game_thread(void) { g_main = pthread_self(); g_main_set = 1; }
+static int on_game_thread(void) { return g_main_set && pthread_equal(pthread_self(), g_main); }
+
+/* ---- the hold ---- */
+static volatile int g_owner;          /* number of the thread between allocate and hook, 0 none */
+static volatile uint64_t g_since;
+static _Thread_local int t_number, t_is_worker;
+static volatile int g_next_number;
+
+static int thread_number(void)
+{
+    if (!t_number) t_number = __atomic_add_fetch(&g_next_number, 1, __ATOMIC_RELAXED);
+    return t_number;
+}
+
+int hpcos_fc_trace(void)
+{
+    static int on = -1;
+    if (on < 0) on = env_on("HPCOS_FC_TRACE", 0);
+    return on;
+}
+
+static int hold_on(void)
+{
+    static int on = -1;
+    if (on < 0) on = env_on("HPCOS_CACHE_HOLD", 1);
+    return on;
+}
+
+void hpcos_fc_request_alloc(void)
+{
+    /* the main thread only: it hooks every request it queues; the music streamer queues and only polls */
+    if (hold_on() && !t_is_worker && on_game_thread()) {
+        g_since = now_ns();
+        __atomic_store_n(&g_owner, thread_number(), __ATOMIC_RELEASE);
+    }
+}
+
+void hpcos_fc_hooked(void)
+{
+    if (g_owner == thread_number())
+        __atomic_store_n(&g_owner, 0, __ATOMIC_RELEASE);
+}
+
+void hpcos_fc_moves_on(void)
+{
+    static int on = -1;
+    if (on < 0) on = env_on("HPCOS_CACHE_RELEASE", 1);
+    if (on && g_owner == thread_number())
+        __atomic_store_n(&g_owner, 0, __ATOMIC_RELEASE);
+}
+
+void hpcos_fc_worker_top(void)
+{
+    int me, owner;
+    if (!hold_on()) return;
+    me = thread_number();
+    t_is_worker = 1;
+    while ((owner = __atomic_load_n(&g_owner, __ATOMIC_ACQUIRE)) && owner != me && now_ns() - g_since < 200000000ull) {
+        int depth = xbox_gil_suspend();
+        usleep(100);
+        xbox_gil_resume(depth);
+    }
+}
+
+unsigned hpcos_fc_wait_ms(void)
+{
+    static int ms = -1;
+    if (ms < 0) { const char *e = getenv("HPCOS_FC_WAIT_MS"); ms = e ? atoi(e) : 50; }
+    return ms > 0 ? (unsigned)ms : 0xFFFFFFFFu;
+}
+
+/* ---- loader callbacks ---- */
+int hpcos_loader_order_on(void)
+{
+    static int on = -1;
+    if (on < 0) on = env_on("HPCOS_LOADER_ORDER", 1);
+    return on;
+}
+
+extern void sub_00112BA0(void);
+static uint32_t release_request(uint32_t id)
+{
+    esp -= 4; MEM32(esp) = id;
+    esp -= 4; MEM32(esp) = 0;               /* return address */
+    sub_00112BA0();                         /* cdecl: pops the return address */
+    esp += 4;                               /* the argument */
+    return eax;
+}
+
+void hpcos_loader_cb(uint32_t state_va, uint32_t state, uint32_t store_va, uint32_t clear_va)
+{
+    if (MEM32(esp + 8) == 1u) {             /* status 1: done */
+        uint32_t r = release_request(MEM32(esp + 4));
+        if (store_va) MEM32(store_va) = r;
+        if (clear_va) MEM32(clear_va) = 0;
+        MEM32(state_va) = state;
+    }
+    esp += 4;                               /* ret */
+}
+
+/* ---- saves ---- */
+int hpcos_save_log(void)
+{
+    static int on = -1;
+    if (on < 0) on = env_on("HPCOS_SAVE_LOG", 0);
+    return on;
+}
+
+int hpcos_keep_slot(void)
+{
+    static int on = -1;
+    if (on < 0) on = env_on("HPCOS_KEEP_SLOT", 1);
+    return on;
+}
