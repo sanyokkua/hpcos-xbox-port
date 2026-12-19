@@ -334,13 +334,6 @@ enum { K_MIDDLE, K_HUD, K_FLARE };   /* then 3..255: a HUD string (hpcos_text_ki
 static unsigned char s_kind[QUAD_MAX];
 static int s_hud, s_flare, s_text, s_string;
 static unsigned s_strings;
-static unsigned s_flushes;
-
-/* The frame count wideview groups a frame's 2D by (steplock.c's, when the step lock is linked): one 2D flush a frame. */
-__attribute__((weak)) unsigned sl_swap_count(void)
-{
-    return s_flushes;
-}
 
 void hpcos_view_hud(int on)
 {
@@ -404,7 +397,6 @@ static void place_string(uint32_t first, uint32_t nverts)
 void hpcos_view_flush(void)
 {
     uint32_t n = MEM32(QUAD_COUNT), from = 0, run;
-    s_flushes++;
     if (n == 0 || n > QUAD_MAX || wv_wide() == 1.0f)
         return;
     while ((run = hpcos_run(s_kind, n, from)) > 0) {

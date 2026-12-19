@@ -67,7 +67,7 @@ static int thread_number(void)
 int hpcos_fc_trace(void)
 {
     static int on = -1;
-    if (on < 0) on = env_on("HPCOS_FC_TRACE", 0);
+    if (on < 0) { const char *e = getenv("HPCOS_FC_TRACE"); on = e ? atoi(e) : 0; }
     return on;
 }
 
@@ -119,6 +119,49 @@ unsigned hpcos_fc_wait_ms(void)
     static int ms = -1;
     if (ms < 0) { const char *e = getenv("HPCOS_FC_WAIT_MS"); ms = e ? atoi(e) : 50; }
     return ms > 0 ? (unsigned)ms : 0xFFFFFFFFu;
+}
+
+/* ---- load sync (proof runs) ----
+ * The worker finishes reads on host time, and the game thread polls them once a pass (0x1129D0: 0 while queued or in
+ * progress): the pass that first saw a read done moved between runs (traced 2026-12-19: the Burrow's second cutscene
+ * started a pass earlier in one replay in three, its read 0x172FA done at the second poll instead of the third). With
+ * HPCOS_SYNC_LOADS (on by default only with HPCOS_SEED) such a poll waits for the read (1 ms steps, guest lock released,
+ * 1.5 s at most), so the game sees it done at its first poll in every run. Only where the game thread holds no guest
+ * lock: a lock the worker may need would deadlock (HP1's lesson); such a poll is answered as the game's own. */
+extern long xbox_cs_held(void);
+
+int hpcos_sync_loads_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("HPCOS_SYNC_LOADS");
+        on = e && *e ? *e != '0' : getenv("HPCOS_SEED") != NULL;
+        if (on)
+            fprintf(stderr, "[sync] the game thread's file-cache polls wait for their reads (replays run the same)\n");
+    }
+    return on;
+}
+
+int hpcos_sync_wait(int n, const char *what)
+{
+    struct timespec d = { 0, 1000000L };
+    int depth;
+    if (!hpcos_sync_loads_on() || !on_game_thread())
+        return 0;
+    if (xbox_cs_held() > 0) {
+        static int said;
+        if (said++ < 10)
+            fprintf(stderr, "[sync] %s polled with %ld guest lock(s) held: the game polls it\n", what, xbox_cs_held());
+        return 0;
+    }
+    if (n >= 1500) {
+        fprintf(stderr, "[sync] %s not ready after 1.5 s: the game polls it\n", what);
+        return 0;
+    }
+    depth = xbox_gil_suspend();
+    nanosleep(&d, NULL);
+    xbox_gil_resume(depth);
+    return 1;
 }
 
 /* ---- loader callbacks ---- */

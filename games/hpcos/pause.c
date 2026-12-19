@@ -49,16 +49,12 @@ static int block_now(void)
     return hpcos_pause_block(&s);
 }
 
-void hpcos_pause_pad(uint32_t port, uint32_t state)
+void hpcos_pause_pad(uint32_t state)
 {
     static uint32_t done_gen, packet = 0x20000000u;
-    static int phase, polls, pad1 = -1;      /* phase 1: Start held; 2: released this poll */
+    static int phase, polls;                 /* phase 1: Start held; 2: released this poll */
     uint32_t gen = atomic_load(&s_pause_gen);
 
-    if (pad1 < 0)
-        pad1 = (int)port;
-    if ((int)port != pad1)
-        return;
     if (phase == 0 && gen != done_gen) {
         int why = block_now();
         done_gen = gen;

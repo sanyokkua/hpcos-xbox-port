@@ -3,5 +3,5 @@
 #ifndef HPCOS_PAUSE_H
 #define HPCOS_PAUSE_H
 #include <stdint.h>
-void hpcos_pause_pad(uint32_t port, uint32_t state);   /* after XInputGetState: Start for the settings menu's pause */
+void hpcos_pause_pad(uint32_t state);   /* after pad 1's XInputGetState: Start for the settings menu's pause */
 #endif
