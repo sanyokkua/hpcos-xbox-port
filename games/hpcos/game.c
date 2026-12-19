@@ -13,6 +13,9 @@ const char *game_log_name(void) { return "hpcos"; }
 
 /* No step lock yet (bring-up): the game paces itself on the vblank. */
 int game_steplock_on(void) { return 0; }
+/* The left stick walks, and runs past a threshold: a pad whose stick stops short of the edge would never run. The
+ * kit's learned range (overlay/input/input_map.h) stretches each direction by the travel seen; 0.1.x did the same. */
+int game_stick_range(void) { return 1; }
 void game_steplock_vblank(void) {}
 unsigned game_steplock_flip(unsigned asked_interval) { return asked_interval; }
 
