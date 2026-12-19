@@ -19,6 +19,19 @@ from .loader import BinaryImage, SectionInfo
 from .xrefs import XRefTracker
 from .labels import LabelManager, Label, LabelType
 
+# Flag use, for _reads_flags_on_entry (the translator's lists, plus the
+# conditional jumps that test a register instead of a flag).
+_FLAG_READERS = frozenset({
+    "adc", "sbb", "rcl", "rcr", "pushf", "pushfd", "lahf", "into", "salc",
+})
+_FLAG_WRITERS = frozenset({
+    "add", "sub", "cmp", "test", "and", "or", "xor", "inc", "dec", "neg",
+    "shl", "sal", "shr", "sar", "mul", "imul", "bsf", "bsr", "bt", "bts",
+    "btr", "btc", "cmpxchg", "xadd", "popf", "popfd", "sahf", "comiss",
+    "ucomiss", "comisd", "ucomisd", "fcomi", "fcomip", "fucomi", "fucomip",
+})
+_FLAG_FREE_JCC = frozenset({"jecxz", "jcxz", "loop"})
+
 
 @dataclass
 class Function:
@@ -985,6 +998,24 @@ class FunctionDetector:
             print("  conditional-branch orphans recovered as alias entries")
         return added
 
+    def _reads_flags_on_entry(self, addr: int, max_insns: int = 32) -> bool:
+        """Whether straight-line code from `addr` reads a flag before setting
+        one: a jcc, setcc, cmovcc, adc/sbb and the like."""
+        insn = self.engine.instructions.get(addr)
+        for _ in range(max_insns):
+            if insn is None:
+                return False
+            mnemonic = insn.mnemonic.lower()
+            if ((insn.is_cond_jump and mnemonic not in _FLAG_FREE_JCC)
+                    or mnemonic in _FLAG_READERS
+                    or mnemonic.startswith(("set", "cmov", "fcmov"))):
+                return True
+            if (mnemonic in _FLAG_WRITERS or insn.is_call or insn.is_ret
+                    or insn.is_jump):
+                return False
+            insn = self.engine.instructions.get(insn.end_address)
+        return False
+
     def _build_alias_entries(self) -> None:
         """
         Emit a Function for each tail-jump target that lands inside another
@@ -995,11 +1026,22 @@ class FunctionDetector:
         callable. The alternative -- a stub that returns immediately -- silently
         skips the epilogue and leaks the caller's frame.
         """
+        branch_targets = {
+            insn.jump_target for insn in self.engine.instructions.values()
+            if insn.is_branch and insn.jump_target is not None}
         for addr, end in sorted(self._alias_entries.items()):
             if addr in self.functions:
                 continue
             insns = self.engine.get_instructions_in_range(addr, end)
             if not insns:
+                continue
+            if addr not in branch_targets and self._reads_flags_on_entry(addr):
+                # No branch reaches it, and nothing calls into the middle of
+                # a flag test: a function starts with its flags unset, so an
+                # entry here would take the jcc on a constant. A data word
+                # that happens to equal the address (0x000C0001 in Chamber
+                # of Secrets, the `je` after a null test inside
+                # sub_000BF4E0) is the usual source.
                 continue
             section = self.image.get_section_at_va(addr)
             sec_name = section.name if section else ""
