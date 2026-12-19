@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "id": "hpcos",
+  "title": "Harry Potter Chamber of Secrets",
+  "disc": "Harry Potter and the Chamber of Secrets (USA)",
+  "prefix": "HPCOS",
+  "bundle_id": "io.github.sanyokkua.hpcos",
+  "ready": true,
+  "not_ready_message": "",
+  "xbe": {
+    "title_id": "0x4541000E",
+    "sections": [
+      [
+        ".text",
+        1177120,
+        "ebec9744020f0fa472157c36332d3e31cebc69a7"
+      ],
+      [
+        "D3D",
+        61864,
+        "7f83ad50bed273aa8b9c374e636f748371afa900"
+      ],
+      [
+        "D3DX",
+        1640,
+        "18df09cde3772351968a06add85a78df9ed6c9eb"
+      ],
+      [
+        "XGRPH",
+        4644,
+        "34f0f4d321de6ce8b4c0e4684ace6ab5efdb9ed4"
+      ],
+      [
+        "DSOUND",
+        40156,
+        "d871b5cae1d2109a9e14a22bf10d9eee6f9dca04"
+      ],
+      [
+        "XMV",
+        163372,
+        "a78198974882b7c03c16e5a86f110cc418eb8623"
+      ],
+      [
+        "XPP",
+        30728,
+        "114f0a50679daacb802aa46804278f8f4b0c820e"
+      ],
+      [
+        ".rdata",
+        68568,
+        "e1c01dbd59f3ade046353d2c4851db74a55779e2"
+      ],
+      [
+        ".data",
+        547088,
+        "3c6717c73c9162973aade5fff1f8e5458b35d374"
+      ],
+      [
+        "DOLBY",
+        29036,
+        "c8c9142dccbd31bdca9a2d94e0acc47c2048d615"
+      ],
+      [
+        "$$XTINFO",
+        356,
+        "36f4853ed1990609d30ab47d31757fdc66b3a0d1"
+      ],
+      [
+        "$$XTIMAGE",
+        10240,
+        "23ffba685b95ae64bda0417ceb7880a5da67c521"
+      ],
+      [
+        "$$XSIMAGE",
+        4096,
+        "9fd81342aeb1f8f50e0aef3685ff0833631f636b"
+      ]
+    ]
+  },
+  "copy": [
+    "default.xbe",
+    "EAMusic",
+    "EASound",
+    "langtext",
+    "_USA"
+  ],
+  "space_needed_mb": 2700
+}
