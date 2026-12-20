@@ -548,6 +548,40 @@ right after it. A 4.5x pass rate was measured before the APU wait (276/s).
 **Not proven:** a choice prompt in a cut, a cut that ends in a level change, the pause in a cut (unit tests only);
 other levels than the Burrow; owner play.
 
+## 3p. Flag reads with no source (2026-12-20)
+
+The audit (section 6) found 148 `_flags` conditions in the lift; 8 are REPE/REPNE compares (`_flags` is assigned
+there). The other 140 read a variable nothing assigns, so the branch never went. Classified by the lifter itself
+(a probe of `_warn_flag_misses` with the block's preds, dead and entry status):
+
+| Class | Count | What | Fix |
+|---|---|---|---|
+| Dead code | 131 | Bodies that run past their last `ret` into another function's code (e.g. eleven copies of 0x7DA02 in bodies ending at 0x7E000, 0x61AF4 in `sub_000619B0`); nothing enters it from that entry, and the owner's body lifts it right | Blocks no path enters are not lifted (a comment marks the range) |
+| False alias entries | 6 | `sub_00020020`, `00040358`, `00040400`, `00040A60`, `00040A6C`, `00080072`: aliases inside a flag test, kept because an immediate equals the address (`mov ecx, 0x40358`, `test ebx, 0x40400`) or decoded inside another instruction (0x80072 is in `mov esi, [esp+8]`) | disasm: an immediate does not keep a flag-reading alias, nor does a read with no code ending before it |
+| Real entries reading the caller's flags | 2 | CRT asin/acos `0x12767C`/`0x128268`: `call 0x129278; call 0x127699`, and 0x127699 opens with `push edx; wait; fnstcw; je` on the ZF (NaN or infinity) that 0x129278 returned | Flags handed across a call (below) |
+| A setter that could not answer | 1 | XAPI timer `0x12E7A5`: `sub; sbb; js; jg` (0x12E936); the lifter had no OF for `sbb` | `adc`/`sbb` compute OF |
+
+A third, silent shape came up with the CRT: `call 0x129235; je` in pow-like `0x127070` (0x12709F) read the caller's own
+compare from before the call (the lifter kept flags across calls), never taken.
+
+**Flags across a call:** the translator plans, over all bodies, which entries read flags before setting them (and are
+called, jumped or fallen into) and which callees' flags their caller reads after the call. Callees write their flags
+at each `ret` into per-thread `g_call_zf`..`g_call_pf` (runtime), a caller with its own flags writes them before
+calling such an entry, and the reader loads them. Any other call clears the tracked flags. Every `_flags` fallback
+left now prints `WARNING flag join` with the reason.
+
+**Result:** 0 never-set conditions left (8 REPE/REPNE ones are real); no warning; 1,191 bodies changed (1,006 only lose
+dead blocks, 204 compute OF in `adc`/`sbb`, 8 hand flags across a call; 6 alias bodies gone); the lift is 52 MB instead of 65.
+`stubcheck` 3 stubs, 0 real code; `switchaudit` loses only the dispatchers in dead code (495 -> 375 switches, no new short
+one). Lifter tests: the 11 known failures, nothing new; ctest 28/28; smoke OK; the 14,227-step Burrow replay
+IDENTICAL. HP1 (same lifter): 215 -> 201 never-set conditions, all 201 in D3DX data decoded as code (`sub_001F20D0`,
+`sub_001F37ED`).
+
+**Not proven:** whether the Burrow route runs any of the changed live functions (the replay does not say). The fixed
+CRT branches only matter for NaN or infinite arguments, and the timer branch only for a due time 2^32 or more ticks
+away with a zero low half; no run reached one. An entry that reads the carry by `adc`/`sbb` is not handed over (none
+in CoS).
+
 ## 4. Port features (0.2.0)
 
 - **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.
@@ -635,7 +669,7 @@ Room. No level of its own for the cellar was found in the table (it is likely a 
 A Claude and a Codex reviewer read the tree and a 60-minute log separately; their lists were merged:
 - **Lifter:** conditions on a flag nothing sets (`if (_flags`) were left in the lifted C without a warning: about 145
   sites. Most are in alias copies that nothing enters; live ones include the C runtime's asin/acos (a branch on a flag
-  set inside the called function) and a timer routine. Being fixed in the lifter (section 3p when done).
+  set inside the called function) and a timer routine. Fixed in the lifter (section 3p): none left.
 - **`HPCOS_KEEP_SLOT`** (on by default since 0.1.x): it restores the save slot the game's own init clears in play. It
   answered an owner report (saving off after the Burrow's End Day) but was never confirmed at a scroll; it is re-tested
   after the lifter fix.
