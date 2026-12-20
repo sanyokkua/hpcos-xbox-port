@@ -541,3 +541,14 @@ def test_call_into_an_entry_that_also_hands_back_clears_the_return_slot():
     if got is not None:
         # eax + CF(eax < 1) == 3 ?
         assert [x for x, _ in got] == [int(v + (v < 1) == 3) for v in (0, 2, 3)], got
+
+
+def test_sse_compares_are_not_certain_setters():
+    # F: ucomiss xmm0,xmm1; adc eax,0; ret  /  F: ucomisd xmm0,xmm1; ret
+    f = BASE + 0x40
+    a = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, f) + bytes.fromhex(
+        "7403" "31c0" "c3" "b801000000" "c3")
+    for body in ("0f2ec1" "83d000" "c3", "660f2ec1" "c3"):
+        t, bodies = _lift({0: a, 0x40: bytes.fromhex(body)})
+        assert "g_call" not in bodies[f], (body, bodies[f])
+        assert any("does not set all its flags" in w for w in t.flag_join_warnings), body

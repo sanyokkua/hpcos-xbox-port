@@ -172,10 +172,10 @@ def _keeps_flags(m):
 
 
 # Setters that define every flag a call hands over (ZCSOP).
-# (Not neg: the lifter's OF after neg is not exact.)
+# (Not neg: the lifter's OF after neg is not exact; not the SSE compares: they
+# leave _cf untracked and ucomisd/comisd read the low float lane.)
 _FULL_SETTERS = frozenset({
-    "cmp", "test", "add", "sub", "and", "or", "xor", "adc", "sbb",
-    "ucomiss", "comiss", "ucomisd", "comisd"})
+    "cmp", "test", "add", "sub", "and", "or", "xor", "adc", "sbb"})
 
 
 def _sets_all_flags_at_every_ret(instructions):
@@ -220,8 +220,9 @@ def _sets_all_flags_at_every_ret(instructions):
                     m in ("cmp", "test", "and", "or", "xor")
                     or _operand_width(insn.operands[0]) in (None, 4)):
                 # 8- and 16-bit add/sub/adc/sbb flags are not all exact in
-                # the lifter (a sign-extended source): not certain.
-                st = "full"
+                # the lifter (a sign-extended source): not certain. adc/sbb
+                # read CF: certain only from a certain setter on this path.
+                st = "full" if m not in ("adc", "sbb") or st == "full" else "other"
             elif not (_keeps_flags(m) or m.startswith(("set", "cmov"))):
                 st = "other"
             k += 1
