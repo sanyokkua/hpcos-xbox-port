@@ -2021,7 +2021,9 @@ class FunctionTranslator:
         flag_in = {}
         for start, insns in bodies.items():
             bits = _entry_flag_reads(insns)
-            if bits and start in sites and not inexact(insns):
+            # lahf reads AF too, which no hand-over carries: no flags in.
+            if (bits and start in sites and not inexact(insns)
+                    and not any(i.mnemonic == "lahf" for i in insns)):
                 flag_in[start] = bits
 
         # Every function in a hand-over computes _cf: an export or a fallback
@@ -2851,6 +2853,8 @@ class FunctionTranslator:
         self.lifter.uses_eflag_vars = False
         instructions, blocks = self.decode_function(start, end)
         self.lifter.flags_inexact = _has_unsure_flag_writer(instructions)
+        self.lifter.flags_incdec = any(i.mnemonic in ("inc", "dec")
+                                       for i in instructions)
         if not blocks:
             return None
 

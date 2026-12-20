@@ -669,12 +669,16 @@ EXACT_FLAG_WRITERS = frozenset({"cmp", "test", "add", "sub", "and", "or", "xor",
 
 def unsure_flag_writer(mnemonic, ops):
     """Whether a flag writer may leave a flag the lift has wrong (see
-    EXACT_FLAG_WRITERS); a shift by a non-zero immediate is exact."""
+    EXACT_FLAG_WRITERS); a shift by an immediate from 1 to below the operand
+    width is exact (a wider one, `shl ax,17`, has no exact C form)."""
     if mnemonic in EXACT_FLAG_WRITERS:
         return False
     if mnemonic in ("shl", "sal", "shr", "sar") and len(ops) >= 2:
         count = ops[-1]
-        return getattr(count, "type", None) != "imm" or not (count.imm & 31)
+        if getattr(count, "type", None) != "imm":
+            return True
+        n = count.imm & 31
+        return not (0 < n < 8 * (_operand_width(ops[0]) or 4))
     return True
 
 
@@ -1556,6 +1560,8 @@ class Lifter:
         # names: it hands no flags to an entry, loads no hand-back and takes
         # no flags on entry.
         self.flags_inexact = False
+        # ... and an inc or dec (a CF it keeps may not be this function's).
+        self.flags_incdec = False
         self.label_db = label_db or {}
         self.abi_db = abi_db or {}
         self.xbe_data = xbe_data
@@ -4130,7 +4136,11 @@ def _call_flag_export(lifter, insn, setter, ops, bits, what, sp,
     the translator's warning.
     """
     exprs = flag_bit_exprs(setter, ops) if setter else {}
-    if slot == "g_call_in_sp" and lifter.flags_inexact:
+    if slot == "g_call_in_sp" and (
+            lifter.flags_inexact
+            or ("C" in bits and lifter.flags_incdec)):
+        # inc/dec keep a CF that may come from further up the call chain,
+        # where this function's _cf never saw it: no carry to an entry.
         # A function with a flag writer the lift may have wrong hands none to
         # an entry. (A ret's hand-back is certified instead: the last writer
         # on every path to it is an exact one.)

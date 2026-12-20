@@ -646,3 +646,30 @@ def test_an_overlapping_body_does_not_approve_a_load_for_another():
     t, bodies = _lift({0: a, 3: call, 0x40: bytes.fromhex("85c0c3")})
     assert "g_call_zf" in bodies[BASE + 3], bodies[BASE + 3]
     assert "g_call_zf" not in bodies[BASE], bodies[BASE]
+
+
+def test_inc_in_the_caller_hands_no_carry_to_an_entry():
+    # B: cmp eax,1; call M; ret | M: inc edx; call E; ret | E: jae ...
+    m, e = BASE + 0x20, BASE + 0x40
+    b = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, m) + b"\xc3"
+    mm = b"\x42" + _rel(0xE8, m + 1, e) + b"\xc3"
+    t, bodies = _lift({0: b, 0x20: mm, 0x40: bytes.fromhex("7303" "31c0" "c3" "b801000000" "c3")})
+    assert "g_call_in_sp = esp" not in bodies[m], bodies[m]
+    assert any("no source for" in w for w in t.flag_join_warnings), t.flag_join_warnings
+
+
+def test_an_entry_running_lahf_takes_no_flags():
+    # A: cmp al,1; call E; ret | E: lahf; test ah,0x10; ... -- AF is not handed over
+    e = BASE + 0x40
+    a = bytes.fromhex("3c01") + _rel(0xE8, BASE + 2, e) + b"\xc3"
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("9f" "f6c410" "7403" "31c0" "c3" "b801000000" "c3")})
+    assert "g_call_in_sp" not in bodies[BASE], bodies[BASE]
+
+
+def test_a_shift_as_wide_as_the_operand_hands_nothing_to_an_entry():
+    # A: shl ax,17; call E; ret | E: je ... -- no exact C form: no hand-over
+    e = BASE + 0x40
+    a = bytes.fromhex("66c1e011") + _rel(0xE8, BASE + 4, e) + b"\xc3"
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3")})
+    assert "g_call_in_sp = esp" not in bodies[BASE], bodies[BASE]
+    assert any("no source for" in w for w in t.flag_join_warnings), t.flag_join_warnings

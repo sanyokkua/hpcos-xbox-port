@@ -596,10 +596,10 @@ dead copies). Lifter tests: the 11 known failures, nothing new; ctest 28/28; smo
 data decoded as code (`sub_001F20D0`), 1 REPE, 6 in kept alias entries named by data words (0x20010..0x200BE,
 0x41E54), each warned.
 
-**Open (last review, 2026-12-20):** an entry hand-over after `inc`/`dec` in the caller can export a carry the caller's
-own function never set (its `_cf` local is 0; the hardware CF came from further up); an entry that runs `lahf` gets no
-AF; an allowed shift by an immediate wider than the operand (`shl ax,17`) emits a negative C shift that does not
-compile. None occurs in CoS (0 compile errors; its 2 entry hand-overs come from `cmp`).
+**Closed after the last review (2026-12-20):** an entry takes no carry from a function with `inc`/`dec` (the CF they
+keep may come from further up the call chain), an entry running `lahf` takes no flags (AF is not handed over), and a
+shift counts as exact only by an immediate from 1 to below the operand width. None of them occurs in CoS: its lift is
+byte-identical before and after.
 
 **Not proven:** the fixed CRT branches only matter for NaN or infinite arguments (the Burrow intro runs the changed
 CRT functions, with ordinary arguments), and the timer branch only for a due time 2^32 or more ticks away with a
