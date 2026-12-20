@@ -429,3 +429,69 @@ def test_certain_hand_over_logs_nothing_with_registers_in_locals():
     if got is not None:
         assert [e for e, _ in got] == [0, 1], got
         assert "unimpl" not in _run.stderr, _run.stderr
+
+
+def test_carry_read_after_inc_counts():
+    # cmp eax,0; call F; inc ecx; jb t; xor eax,eax; ret; t: mov eax,1; ret
+    # F: add eax,1; ret -- inc keeps CF, so the jb reads F's carry.
+    f = BASE + 0x40
+    a = bytes.fromhex("83f800") + _rel(0xE8, BASE + 3, f) + bytes.fromhex(
+        "41" "7203" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("83c001c3")})
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (0xFFFFFFFF, 5)])
+    if got is not None:
+        assert [x for x, _ in got] == [1, 0], got
+
+
+def test_entry_reading_the_carry_after_inc():
+    # B: cmp eax,ecx; call E; ret | E: inc ecx; adc eax,-1; ret
+    e = BASE + 0x40
+    b = bytes.fromhex("39c8") + _rel(0xE8, BASE + 2, e) + b"\xc3"
+    t, bodies = _lift({0: b, 0x40: bytes.fromhex("41" "83d0ff" "c3")})
+    got = _run(bodies, [(BASE, a, 5, 0) for a in (4, 5, 9)])
+    if got is not None:
+        assert [x for x, _ in got] == [(a + 0xFFFFFFFF + int(a < 5)) & 0xFFFFFFFF
+                                       for a in (4, 5, 9)], got
+
+
+def test_call_at_the_end_of_a_split_body_hands_the_callee_flags_on():
+    # A: cmp eax,1; call F; (falls into E) | E reads ZF | F: cmp eax,5; ret
+    f = BASE + 0x40
+    a = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, f)
+    t, bodies = _lift({0: a, len(a): G_READS_ZF, 0x40: bytes.fromhex("83f805c3")})
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (1, 5)])
+    if got is not None:
+        assert [x for x, _ in got] == [0, 1], got
+
+
+def test_16bit_neg_is_not_a_certain_setter():
+    # call F; jo .. | F: neg ax; ret -- the lifter's 16-bit OF is not exact
+    f = BASE + 0x40
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7003" "31c9" "c3" "b901000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("66f7d8c3")})
+    assert "g_call" not in bodies[f], bodies[f]
+    assert any("does not set all its flags" in w for w in t.flag_join_warnings)
+
+
+def test_int3_path_is_followed_by_certification():
+    # F: jecxz L; cmp eax,0; ret; L: int3; inc edx; ret -- the lift steps over
+    # int3, so L's ret returns inc's flags (no CF): F is not certain.
+    f = BASE + 0x40
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7203" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("e304" "83f800" "c3" "cc" "42" "c3")})
+    assert "g_call" not in bodies[f], bodies[f]
+    assert any("does not set all its flags" in w for w in t.flag_join_warnings)
+
+
+def test_export_needing_an_untracked_carry_writes_nothing():
+    # A function that does not track _cf (code the plan did not see) cannot
+    # hand over CF from an add: no export (a warning), never an undeclared _cf.
+    from tools.recomp.lifter import _call_flag_export
+    t, _ = _lift({0: bytes.fromhex("83c001c3")})
+    insn = t.disasm.disassemble_function(bytes.fromhex("83c001c3"), BASE, BASE + 4)[0]
+    t.lifter.needs_cf = False
+    t.lifter.handoff_misses = []
+    stmt = _call_flag_export(t.lifter, insn, "add", list(insn.operands), "ZC",
+                             "test", "esp")
+    assert stmt is None, stmt
+    assert t.lifter.handoff_misses, t.lifter.handoff_misses

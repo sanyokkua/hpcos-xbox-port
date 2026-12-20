@@ -4100,7 +4100,10 @@ def _call_flag_export(lifter, insn, setter, ops, bits, what, sp,
     the translator's warning.
     """
     exprs = flag_bit_exprs(setter, ops) if setter else {}
-    missing = [b for b in bits if b not in exprs]
+    # A carry this function does not track (code the plan did not see, such
+    # as a recovered switch arm) is no source either.
+    missing = [b for b in bits if b not in exprs
+               or ("_cf" in exprs[b] and not lifter.needs_cf)]
     if missing:
         if setter and setter != EFLAGS_STATE:
             lifter.export_marker_miss = True

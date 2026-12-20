@@ -566,70 +566,33 @@ compare from before the call (the lifter kept flags across calls), never taken.
 
 **Flags across a call:** the translator plans, over all bodies, which entries read flags before setting them (and are
 called, jumped, branched or fallen into) and which callees' flags their caller reads after the call (every read on
-every path up to the next setter, jumps inside the body followed: `setz; jb`, `jmp L; L: jb`; a leading `adc`/`sbb`
-reads the carry). A callee writes its flags at each `ret` into per-thread `g_call_zf`..`g_call_pf` with `g_call_sp`,
-the stack pointer its caller will have; a caller with its own flags writes them before calling, jumping or branching
-to such an entry with `g_call_in_sp`, the entry's stack pointer. A reader takes them only when the slot holds its own
-`esp`, then clears it; a caller clears `g_call_sp` before calling an exporter. Otherwise (a flag-preserving callee, a
-`ret` with no flag state, a replaced body) the reader keeps its own flags from before the call, as the lift did
-before; flags the callee does not hand over keep them too. Every function in a hand-over computes `_cf`. A call the
-plan cannot follow (an import, a replaced body, an indirect call, a tail jump out of the lift, `jecxz`/`loop` into an
-entry), a `ret` that cannot give the flags, and a read across a call the plan did not see print `WARNING flag join`,
-as does every `_flags` fallback left.
+every path up to the next setter, across everything the lifter keeps flags across; a leading `adc`/`sbb` reads the
+carry). A callee hands its flags back only when every path from its entry to each `ret` sets all of them itself, last,
+by `cmp`, `test`, `add`, `sub`, `and`, `or`, `xor`, `neg`, `adc`, `sbb` or `(u)comis*`, with no call and without leaving
+its body (the CRT helpers 0x129235 and 0x129278); it then writes all five into per-thread `g_call_zf`..`g_call_pf` at
+each `ret` with `g_call_sp`, the stack pointer its caller will have, and after the call the caller's flags are the
+callee's. A caller with its own flags writes them before calling, jumping or branching to a flag-reading entry, with
+`g_call_in_sp` (a branch not taken clears it). A reader takes them only when the slot holds its own `esp`; otherwise it
+reads 0 and logs `flags read, none handed over` (none in the smoke run, where these hand-overs run 16 times). Any
+other callee whose flags are read (a flag-preserving body, `inc`, a shift, a tail jump, an import, a replaced or
+indirect call) keeps the caller's flags across the call, as before, with a lift-time `WARNING flag join` (none in
+CoS or HP1); so does every `_flags` fallback left. Every function in a hand-over computes `_cf`.
 
-**Result:** 23 never-set conditions left, all in the kept alias entries above (each warned; none logged in the
-smoke run); 3 more are real REPE/REPNE ones. Against the lift before this work 1,199 bodies changed: 898 lose dead
-blocks, 172 compute OF in `adc`/`sbb`, 111 both, 4 the 16-bit `adc`/`sbb` carry, 8 hand flags across a call, 6
-aliases only log an entry read; 1 alias body gone (0x80072), 17 added (the data-word aliases). The lift is 52 MB
-instead of 65. `stubcheck` 3 stubs, 0 real code; `switchaudit` loses only dispatchers in dead code (495 -> 371
-switches; the 2 short ones outside alias copies were dead copies). Lifter tests: the 11 known failures, nothing new;
-ctest 28/28; smoke OK (the Burrow intro at 50 and 60 s); the 14,227-step Burrow replay IDENTICAL. HP1 (same
-lifter): 215 -> 206 `_flags` conditions: 199 in D3DX data decoded as code (`sub_001F20D0`), 1 REPE, 6 in kept alias
-entries named by data words (0x20010..0x200BE, 0x41E54), each warned.
+**Result:** 23 never-set conditions left, all in the kept alias entries above (each warned; none logged
+`flag read on entry` in the smoke run); 3 more are real REPE/REPNE ones. Against the lift before this work 1,199
+bodies changed: 898 lose dead blocks, 172 compute OF in `adc`/`sbb`, 111 both, 4 the 16-bit `adc`/`sbb` carry, 8 hand
+flags across a call, 6 aliases only log an entry read; 1 alias body gone (0x80072), 17 added (the data-word
+aliases). The lift is 52 MB instead of 65. `stubcheck` 3 stubs, 0 real code; `switchaudit` loses only dispatchers in
+dead code (495 -> 371 switches; the 2 short ones outside alias copies were dead copies). Lifter tests: the 11 known
+failures, nothing new; ctest 28/28; smoke OK (the Burrow intro at 50 and 60 s); the 14,227-step Burrow replay
+REPLAY_RESULT. HP1 (same lifter): 215 -> 206 `_flags` conditions: 199 in D3DX data decoded as code (`sub_001F20D0`),
+1 REPE, 6 in kept alias entries named by data words (0x20010..0x200BE, 0x41E54), each warned.
 
-**Not proven:** a choice prompt in a cut, a cut that ends in a level change, the pause in a cut (unit tests only);
-other levels than the Burrow; owner play.
-
-## 3p. Flag reads with no source (2026-12-20)
-
-The audit (section 6) found 148 `_flags` conditions in the lift; 8 are REPE/REPNE compares (`_flags` is assigned
-there). The other 140 read a variable nothing assigns, so the branch never went. Classified by the lifter itself
-(a probe of `_warn_flag_misses` with the block's preds, dead and entry status):
-
-| Class | Count | What | Fix |
-|---|---|---|---|
-| Dead code | 131 | Bodies that run past their last `ret` into another function's code (e.g. eleven copies of 0x7DA02 in bodies ending at 0x7E000, 0x61AF4 in `sub_000619B0`); nothing enters it from that entry, and the owner's body lifts it right | Blocks no path enters are not lifted (a comment marks the range) |
-| False alias entries | 6 | `sub_00020020`, `00040358`, `00040400`, `00040A60`, `00040A6C`, `00080072`: aliases inside a flag test. 0x80072 decodes inside `mov esi, [esp+8]`; 0x40400 is a bit mask (`test reg, 0x40400`, `push 0x40400` to 0x39C10); the other four are D3D push-buffer words or arguments (`mov ecx, 0x40358` and `mov [eax], 0x40A60`/`0x40A6C` into the command buffer written by 0x130720 and 0x133D8D; `mov ecx, 0x20020` as an argument to 0x13DEA0). None is called or jumped through | disasm: a read decoded inside another instruction, or named only by an arithmetic/test immediate, makes no alias. A seed, a data word or a `mov`/`push` immediate keeps it (it may be a pointer): 0x80072 goes, the other five stay, with 18 more named by data words (0x18001, 0x20005, 0xC0001, ...: small numbers in data tables). Each kept one gets a lift-time WARNING and logs `flag read on entry` if it ever runs |
-| Real entries reading the caller's flags | 2 | CRT asin/acos `0x12767C`/`0x128268`: `call 0x129278; call 0x127699`, and 0x127699 opens with `push edx; wait; fnstcw; je` on the ZF (NaN or infinity) that 0x129278 returned | Flags handed across a call (below) |
-| A setter that could not answer | 1 | XAPI timer `0x12E7A5`: `sub; sbb; js; jg` (0x12E936); the lifter had no OF for `sbb` | `adc`/`sbb` compute OF |
-
-A third, silent shape came up with the CRT: `call 0x129235; je` in pow-like `0x127070` (0x12709F) read the caller's own
-compare from before the call (the lifter kept flags across calls), never taken.
-
-**Flags across a call:** the translator plans, over all bodies, which entries read flags before setting them (and are
-called, jumped, branched or fallen into) and which callees' flags their caller reads after the call (every read up to
-the next setter, `setz; jb`; a leading `adc`/`sbb` reads the carry). Callees write their flags at each `ret` into
-per-thread `g_call_zf`..`g_call_pf` with `g_call_sp`, the stack pointer the reader will have; a caller with its own
-flags writes them before calling, jumping or branching to such an entry, and a body that runs or tail-jumps into
-another hands over from the body that returns. The reader takes them only when `g_call_sp` is its own `esp`, then
-clears it; otherwise (a flag-preserving callee, a `ret` with no flag state, a replaced body) it keeps its own flags
-from before the call, as the lift did before. A call the plan cannot follow (an import, a replaced body, an indirect
-call, a tail jump out of the lift) keeps the old reading and prints `WARNING flag join`, as does every `_flags`
-fallback left.
-
-**Result:** 5 never-set conditions left, each warned: the five kept alias entries above (3 more are real REPE/REPNE
-ones). Against the lift before this work 1,193 bodies changed: 898 lose dead blocks, 172 compute OF in `adc`/`sbb`,
-111 both, 4 the 16-bit `adc`/`sbb` carry, 8 hand flags across a call; 1 alias body gone (0x80072), 5 kept. The lift is 52 MB instead of 65. `stubcheck` 3 stubs, 0 real code; `switchaudit` loses only dispatchers in
-dead code (495 -> 371 switches, no new short one). Lifter tests: the 11 known failures, nothing new; ctest 28/28;
-smoke OK (the Burrow intro at 50 and 60 s); the 14,227-step Burrow replay IDENTICAL. HP1 (same lifter): 215 -> 201
-`_flags` conditions: 199 in D3DX data decoded as code (`sub_001F20D0`), 1 REPE, 1 kept alias `sub_00020020` (also
-`mov ecx, 0x20020` in D3D).
-
-**Not proven:** whether the Burrow route runs any of the changed live functions (the replay does not say). The fixed
-CRT branches only matter for NaN or infinite arguments, and the timer branch only for a due time 2^32 or more ticks
-away with a zero low half; no run reached one. A callee that tail-jumps to a body that does not set the flags
-(`cmp; jmp G`, `G: nop; ret`) hands nothing over (a warning; the caller keeps its own flags; none in CoS).
-`longjmp` or SEH between a write and its read is not modelled (the slot is cleared by the next reader).
+**Not proven:** the fixed CRT branches only matter for NaN or infinite arguments (the Burrow intro runs the changed
+CRT functions, with ordinary arguments), and the timer branch only for a due time 2^32 or more ticks away with a
+zero low half; no run reached one. The plan reads the bodies linearly; a read after a call in code only the
+translator's recovered control flow reaches keeps the caller's flags without a warning (the lift before did the same
+everywhere). `longjmp` or SEH between a hand-over and its read is not modelled.
 
 ## 4. Port features (0.2.0)
 
@@ -718,7 +681,8 @@ Room. No level of its own for the cellar was found in the table (it is likely a 
 A Claude and a Codex reviewer read the tree and a 60-minute log separately; their lists were merged:
 - **Lifter:** conditions on a flag nothing sets (`if (_flags`) were left in the lifted C without a warning: about 145
   sites. Most are in alias copies that nothing enters; live ones include the C runtime's asin/acos (a branch on a flag
-  set inside the called function) and a timer routine. Fixed in the lifter (section 3p): none left.
+  set inside the called function) and a timer routine. Fixed in the lifter (section 3p): none left in live code; 23
+  in alias entries kept for a possible pointer, each warned and logged if one ever runs.
 - **`HPCOS_KEEP_SLOT`** (on by default since 0.1.x): it restores the save slot the game's own init clears in play. It
   answered an owner report (saving off after the Burrow's End Day) but was never confirmed at a scroll; it is re-tested
   after the lifter fix.

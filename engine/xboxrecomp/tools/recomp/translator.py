@@ -25,7 +25,7 @@ from . import config as _config
 from .disasm import Disassembler
 from .lifter import MIXED_WIDTH_SETTERS, EFLAGS_STATE
 from .lifter import _edge_flag_stmt, flag_bit_exprs
-from .lifter import call_flag_import, _call_flag_export
+from .lifter import call_flag_import, _call_flag_export, _operand_width
 from .lifter import (Lifter, lift_basic_block, detect_seh_helpers,
                      _RESULT_SNAPSHOT_SETTERS, _as_addr_set,
                      detect_setjmp_helpers, _func_ident, _operand_width)
@@ -201,10 +201,11 @@ def _sets_all_flags_at_every_ret(instructions):
                     return False
                 rets += 1
                 break
-            if insn.is_call or m in ("int3", "ud2", "hlt", "int"):
-                if insn.is_call:
-                    return False
+            if insn.is_call:
+                return False
+            if m in ("ud2", "hlt", "int"):
                 break
+            # int3 is stepped over (a debug slide): the path goes on.
             if m == "jmp":
                 if insn.jump_target not in index:
                     return False                # tail jump or indirect
@@ -215,7 +216,11 @@ def _sets_all_flags_at_every_ret(instructions):
                 if insn.jump_target not in index:
                     return False
                 work.append((index[insn.jump_target], st))
-            elif m in _FULL_SETTERS:
+            elif m in _FULL_SETTERS and (
+                    m in ("cmp", "test", "and", "or", "xor")
+                    or _operand_width(insn.operands[0]) in (None, 4)):
+                # 8- and 16-bit add/sub/neg/adc/sbb flags are not all exact
+                # in the lifter (a sign-extended source, neg's OF): not certain.
                 st = "full"
             elif not (_keeps_flags(m) or m.startswith(("set", "cmov"))):
                 st = "other"
@@ -226,47 +231,82 @@ def _sets_all_flags_at_every_ret(instructions):
 _CARRY_READERS = frozenset({"adc", "sbb", "rcl", "rcr", "cmc"})
 
 
-def _flags_read_ahead(instructions, start=0, budget=64):
-    """Flags (letters of ZCSOP) the code from instructions[start] reads
-    before it sets any.
+# Flag writers that are not _FULL_SETTERS: what each leaves of the flags it
+# was given (inc/dec keep CF; stc/clc set only CF). The others set them all.
+_PARTIAL_SETTERS = {"inc": "C", "dec": "C", "stc": "ZSOP", "clc": "ZSOP",
+                    "cld": "ZCSOP", "std": "ZCSOP"}
+_KNOWN_WRITERS = frozenset({
+    "shl", "sal", "shr", "sar", "rol", "ror", "rcl", "rcr", "shld", "shrd",
+    "bt", "bts", "btr", "btc", "bsf", "bsr", "mul", "imul", "div", "idiv",
+    "sahf", "popfd", "cmpxchg", "xadd", "cmc", "aaa", "aas", "daa", "das",
+    "fcomi", "fcomip", "fucomi", "fucomip", "fcompi", "fucompi"})
 
-    Every consumer counts, not only the first (`setz dl; jb`), on every path:
-    a jcc goes both ways and a jmp to its own body is followed (`call F;
-    jmp L; L: jb`). adc/sbb/rcl/rcr/cmc read the carry and set flags. A path
-    stops at a flag setter, a call, a ret or a jump out of the body.
+
+def _flags_read_ahead(instructions, start=0, budget=256):
+    """(flags, maybe): the flags (letters of ZCSOP) the code from
+    instructions[start] reads before it sets them, and whether it may read
+    more than that.
+
+    Every consumer counts, on every path: a jcc goes both ways and a jmp to
+    its own body is followed (`call F; jmp L; L: jb`); `inc` keeps CF live
+    (`inc ecx; jb`), lahf reads four flags, adc/sbb/rcl/rcr/cmc the carry. A
+    path stops at a setter of all of them, a call or a ret. One that leaves
+    the body, runs off its end, meets an instruction not known to keep or set
+    the flags, or outlasts the budget may read more: `maybe`.
     """
     from .lifter import flags_read_by
     index = {insn.address: k for k, insn in enumerate(instructions)}
-    bits, seen, work = set(), set(), [start]
-    while work and budget > 0:
-        k = work.pop()
-        while k is not None and k < len(instructions) and k not in seen and budget > 0:
-            seen.add(k)
+    bits, seen, maybe = set(), set(), False
+    work = [(start, frozenset("ZCSOP"))]
+    while work:
+        k, live = work.pop()
+        while True:
+            if budget <= 0:
+                return "".join(b for b in "ZCSOP" if b in bits), True
+            if (k, live) in seen:
+                break
+            seen.add((k, live))
             budget -= 1
+            if k is None or k >= len(instructions):
+                maybe = True                    # leaves or runs off the body
+                break
             insn = instructions[k]
             m = insn.mnemonic
+            base = m.split()[-1] if m else m
             nxt = k + 1
+            read = flags_read_by(m)
             if m in _CARRY_READERS:
-                bits.add("C")
+                read = "C"
+            bits.update(b for b in read if b in live)
+            if insn.is_ret or insn.is_call:
                 break
-            if insn.is_cond_jump or m.startswith(("set", "cmov", "fcmov")):
-                bits.update(flags_read_by(m))
-                if insn.is_cond_jump and insn.jump_target in index:
-                    work.append(index[insn.jump_target])
+            if m in _FULL_SETTERS or m in ("adc", "sbb", "rcl", "rcr"):
+                break
+            if insn.is_cond_jump or m in ("jecxz", "jcxz", "loop", "loope",
+                                          "loopne"):
+                if insn.jump_target in index:
+                    work.append((index[insn.jump_target], live))
+                else:
+                    maybe = True
             elif m == "jmp":
                 nxt = index.get(insn.jump_target)
-            elif m in ("jecxz", "jcxz", "loop"):
-                if insn.jump_target in index:
-                    work.append(index[insn.jump_target])
-            elif not _keeps_flags(m) or insn.is_call:
+            elif m in _PARTIAL_SETTERS:
+                live = frozenset(b for b in live if b in _PARTIAL_SETTERS[m])
+                if not live:
+                    break
+            elif m in _KNOWN_WRITERS or m.startswith(("cmps", "scas", "repe", "repne")):
+                break
+            elif not (read or m == "int3" or _keeps_flags(m)
+                      or base.startswith(("movs", "stos", "lods"))):
+                maybe = True                    # not known: it may read them
                 break
             k = nxt
-    return "".join(b for b in "ZCSOP" if b in bits)
+    return "".join(b for b in "ZCSOP" if b in bits), maybe
 
 
 def _entry_flag_reads(instructions):
     """Flags the code from an entry reads before it sets any; '' when none."""
-    return _flags_read_ahead(instructions)
+    return _flags_read_ahead(instructions)[0]
 
 
 def write_if_changed(path, text):
@@ -1975,7 +2015,8 @@ class FunctionTranslator:
                         f" reads flags, without handing them over")
                 if not insn.is_call:
                     continue
-                reads = set(_flags_read_ahead(insns, k + 1))
+                read, maybe = _flags_read_ahead(insns, k + 1)
+                reads = set(read)
                 # A call into an entry that reads flags, next, reads them too.
                 for n in insns[k + 1:k + 33]:
                     if n.is_call or n.mnemonic == "jmp":
@@ -1985,14 +2026,17 @@ class FunctionTranslator:
                     if not (_keeps_flags(n.mnemonic) or n.is_cond_jump
                             or n.mnemonic.startswith(("set", "cmov"))):
                         break
-                if not reads:
+                if not reads and not maybe:
                     continue
                 bits = "".join(b for b in "ZCSOP" if b in reads)
                 callee = insn.call_target
                 if callee in bodies and _sets_all_flags_at_every_ret(bodies[callee]):
-                    # Its flags at every ret are its own: all of them go back.
+                    # Its flags at every ret are its own: all of them go back
+                    # (also where the code after the call only may read them).
                     exporters[callee] = "ZCSOP"
                     continue
+                if not reads:
+                    continue        # nothing is known to read them: as before
                 what = ("a replaced function" if callee in manual
                         else "an indirect call" if callee is None
                         else "not lifted from its bytes" if callee not in bodies
