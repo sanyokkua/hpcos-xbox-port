@@ -7,6 +7,8 @@
   exactly as at 4:3. 4:3 is still there.
 - Opening the settings menu in play pauses the game with its own pause menu (not in cutscenes).
 - Resolution Scale shows the size each step draws (from the game's 640×480).
+- Skip Cutscenes rewritten (now off by default): Start or Back in a cutscene runs it to its end about 4x as fast,
+  silent. The game afterwards is exactly as without the skip (checked step by step), and no speech plays on after it.
 
 ## 0.1.4 (2026-11-29)
 

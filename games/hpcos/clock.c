@@ -23,6 +23,10 @@
  * Step log: one line per world step call (0x4AEA0 from the play states, return 0x4DAD1 / 0x4DB29, before the step;
  * paused passes too): world steps [0x51D12C], level [0x527B78], camera mode [0x50C2E4], the Eurocom pair, the main
  * thread's rand() state, and Harry's position (his object [[0x530408]+0xAC], +0x14/+0x18/+0x1C as hex).
+ * HPCOS_SEED_PASSES=<n> (with the seed): the pass counters [0x51D130], [0x51DD98], [0x51DEA8] set to n there too. They
+ * count every pass since the game mode's init, the front end's included (how many depends on the menu path and the
+ * host's timing, 829-838 at the Burrow in 2026-12-20 runs), and game logic reads them (the draw stamps' age, timers
+ * stored as counter + n, particle phases by its bits): two runs compare from the level start only with them equal.
  * Pad tools: pad 1's reads (XInputGetState from the pad poll, port 0) are recorded and replayed by their count since the
  * level's first world step. */
 #define RECOMP_GENERATED_CODE 1
@@ -39,6 +43,9 @@
 #define LEVEL        0x00527B78u
 #define CAMERA_MODE  0x0050C2E4u
 #define PRESENT_WORD 0x001407ECu
+#define PASSES       0x0051D130u   /* passes the game mode updated (draw stamps [obj+0xF8], timers, particle phases) */
+#define UPDATES      0x0051DD98u   /* game updates (0x35140) */
+#define RENDERS      0x0051DEA8u   /* world renders (0x351D3) */
 #define LEVEL_DESC   0x001E3DF4u   /* 24-byte rows by level: +0 the descriptor (its flags at +0x14) */
 
 static uint32_t s_crt;             /* the main thread's C runtime data block (rand state at +0x14); 0 not read */
@@ -66,11 +73,17 @@ static void hpcos_step_fields(FILE *log)
 static void hpcos_seed(uint32_t seed)
 {
     uint32_t a, b;
+    const char *passes = getenv("HPCOS_SEED_PASSES");
     hpcos_eurocom_seed(seed, &a, &b);
     MEM32(EUROCOM_A) = a;
     MEM32(EUROCOM_B) = b;
     if (s_crt)
         MEM32(s_crt + 0x14) = seed;
+    if (passes && *passes) {
+        uint32_t n = (uint32_t)strtoul(passes, NULL, 10);
+        MEM32(PASSES) = MEM32(UPDATES) = MEM32(RENDERS) = n;
+        fprintf(stderr, "[lock] level start: the pass counters set to %u\n", n);
+    }
 }
 
 const StepLockAddrs game_steplock_addrs = {

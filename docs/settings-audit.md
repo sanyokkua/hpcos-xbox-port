@@ -33,6 +33,7 @@ panel), macOS 27, branch `migrate/view`.
 | Vibration (`RECOMP_VIBRATION`) | Off, **On** | `xbox_pad.cpp` | row present (shot); `RECOMP_RUMBLE_TRACE=1` saw no rumble report in the scripted runs | partly: needs the owner's pad and a rumbling scene |
 | Keyboard as Controller (`RECOMP_KEYBOARD`) | Off, **Without a controller**, Always | kit input | row present (shot) | partly: keys need a person |
 | Skip Logo Movies (`HPCOS_SKIP_LOGOS`, Tweaks) | **Off**, On | `game.c` | every audit run used it | proven (0.1.x) |
+| Skip Cutscenes (`HPCOS_SKIP_CUTSCENES`, Tweaks) | **Off**, On | `tweaks.c`, `hpcos_logic.h` | seeded replay of the Burrow opening with the skip from step 1 (`_AUTO`, 2 runs) and from a Start press at step 601: step log identical to the run without it through 4,500 steps, the cut's 3,725 steps in 15.3 s instead of 62-66 s; voices on at the cut's end the same as without it (none of the cut's); shots after the cut byte-identical from step 3730; Off: identical to the build without the feature; PORTING 3o | proven (the Burrow); not seen: a choice prompt, a level-change cut |
 
 Built-in rows seen in shots: Controls (the Xbox pad diagram with White (LB) / Black (RB), the key table, "Test
 controller and keys", Vibration, Keyboard as Controller, "Keyboard keys: Reset to default"), Other (Game files, Saves,

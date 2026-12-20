@@ -10,6 +10,7 @@ set(GAME_SOURCES
     ${GAME_DIR}/game.c
     ${GAME_DIR}/filecache.c
     ${GAME_DIR}/clock.c
+    ${GAME_DIR}/tweaks.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/common/steplock.c
     ${GAME_DIR}/view.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/common/wideview.c

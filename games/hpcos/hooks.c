@@ -53,10 +53,20 @@ void sub_0014CBAD(void) { xdk_ac97_reset(&k_xdk); }
 extern void sub_00134D70_gen(void);
 void sub_00134D70(void)
 {
+    if (MEM32(esp) == 0x00013277u && hpcos_cuts_hidden()) {   /* Skip Cutscenes: a pass not shown (tweaks.c) */
+        sl_world_update(0);
+        hpcos_cuts_pass_end(1);
+        eax = MEM32(MEM32(0x00140888u) + 0x2010u);   /* the swap count, as Swap returns it */
+        esp += 8;                                     /* the return address and the flags (stdcall) */
+        return;
+    }
+    int main_loop = MEM32(esp) == 0x00013277u;
     sl_lock_swap();
     sl_world_update(0);
     hpcos_present_probe();
     sub_00134D70_gen();
+    if (main_loop)
+        hpcos_cuts_pass_end(0);
 }
 
 /* The level state machine (thiscall: the machine, state [+0x24]): its level init (state 3) is a level start. */
@@ -103,8 +113,27 @@ void sub_0017743B(void)
     if (eax == 0 && (int)port == pad1) {
         hpcos_pause_pad(state);   /* the settings menu's pause first: a recording keeps its Start press */
         sl_pad_state(state);
+        hpcos_cuts_pad(state);    /* Skip Cutscenes after the replay wrote the state (tweaks.c) */
     }
 }
+
+/* The pad poll (from the main loop, return 0x1319A): Skip Cutscenes decides once a pass (tweaks.c). */
+extern void sub_000193E0_gen(void);
+void sub_000193E0(void)
+{
+    int main_loop = MEM32(esp) == 0x0001319Au;
+    if (main_loop)
+        hpcos_cuts_poll_begin();
+    sub_000193E0_gen();
+    if (main_loop)
+        hpcos_cuts_poll_end();
+}
+
+/* The choice prompt's handlers (Harry's state: its entry and its update): no cut while one runs (tweaks.c). */
+extern void sub_00054520_gen(void);
+void sub_00054520(void) { hpcos_cuts_choice(); sub_00054520_gen(); }
+extern void sub_000545B0_gen(void);
+void sub_000545B0(void) { hpcos_cuts_choice(); sub_000545B0_gen(); }
 
 /* ---- file cache and loaders (filecache.c) ------------------------------------------------------------------------ */
 
@@ -167,12 +196,22 @@ void sub_001129D0(void)
         esp -= 4; MEM32(esp) = ret;
         sub_001129D0_gen();
     }
+    if (eax == 0)
+        hpcos_cuts_loading();
     FC_POLL_TRACE("status");
 }
 extern void sub_00112BA0_gen(void);
 void sub_00112BA0(void) { uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4); hpcos_fc_moves_on(); sub_00112BA0_gen(); FC_POLL_TRACE("release"); }
 extern void sub_001138B0_gen(void);
-void sub_001138B0(void) { uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4); hpcos_fc_moves_on(); sub_001138B0_gen(); FC_POLL_TRACE("stream"); }
+void sub_001138B0(void)
+{
+    uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4);
+    hpcos_fc_moves_on();
+    sub_001138B0_gen();
+    if (eax == 0)
+        hpcos_cuts_loading();
+    FC_POLL_TRACE("stream");
+}
 
 /* The loaders' callbacks: every callback of this shape in the title (a scan for cmp [esp+8],1 / mov [state],n / call
  * 0x112BA0): the boot loader's state [0x1BE8C8] and the level loader's [0x436F2C]. Written out one by one: the lifter
@@ -391,3 +430,4 @@ recomp_func_t recomp_lookup_manual(uint32_t va)
     (void)va;
     return (recomp_func_t)0;
 }
+

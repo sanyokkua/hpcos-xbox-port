@@ -487,6 +487,44 @@ in 600 of 600 frames in play, 367 in the window with a load); no AO row. Sound: 
 logos, intro, cutscenes and play shows bins 0, 1, 2 (centre), 4 and 5 busy, never 3 (LFE): the stereo mix folds the
 centre and surrounds in, so no LFE row. No Detail Distance (no LOD table). Row-by-row evidence: `docs/settings-audit.md`.
 
+## 3o. Skip Cutscenes, rewritten (2026-12-20)
+
+**Design** (`tweaks.c`, decision in `hpcos_logic.h` `hpcos_cut_read`, row in `options.cpp`, off by default). In a cut
+(camera mode `[0x50C2E4]` 7, or Harry held by a scene `[0x5302A4]` & 0x8000 once the cut has begun; never with a choice
+prompt's handler 0x54520 / 0x545B0 seen since the last read, the pause `[0x52FF3C]` & 0x100, a save, a level change
+`[0x527B94]`, the front end or a mode other than 4) a new press of Start or Back starts the fast-forward; the press and
+Start/Back until let go are taken from the game. The main loop 0x13170 runs every pass as always, including the world
+render (it draws from the game's random pair 0x351F0 / 0x35230: leaving it out changed the step log at step 3). Most
+passes are not shown: Swap 0x134D70 from the loop (return 0x13277) is left out and the NV2A executor drops their draws
+and clears (`nv2a_pb_skip_draws`, switched once the executor is idle); one picture every 0.1 s. It stops at the first
+pad read out of the cut.
+
+**Two host clocks the game reads, kept in step with the passes.** First try: identical through world step 3178, then
+the random pair differed at 3179, and not when logging slowed the passes. Cause: the sound emitters' update 0x415A0
+polls its voices' end (0x1D230 -> sound library 0x116F30) and then draws the next sound from the random pair; at 4x the
+APU, on the wall clock, had not finished the sound yet. Fix: the APU's clock follows the title while it runs
+(`mcpx_apu_ff_start/advance/behind_us/stop` in `apu_core.c`): each pass end moves it on 16,683 us and waits until the
+frame thread has produced it (0.1 s at most); at the stop the deadline goes back to the wall clock. Second: the cut's
+second part loads between the parts (boot loader `[0x1BE8C8]` 1, 4..9 -> 2) with file-cache callbacks on host time
+(the gap took 17 passes instead of 12); a hidden pass while a read is not done (polls 0x1129D0 / 0x1138B0) or a loader
+runs (`[0x1BE8C8]` != 2, `[0x436F2C]` != 0) lasts a console frame, the guest lock released (the worker needs it).
+Proof runs also need `HPCOS_SEED_PASSES=<n>`: the pass counters before the level start vary by run (829-838) and the
+game reads one (`[0x51D130]`, draw stamps compared with 50 and 10).
+
+**Proof** (seed 1234, idle pad replay, the Burrow from New Game, `HPCOS_SEED_PASSES=1000`, M1 Pro): the step log
+(fields before `|`) of the skip from step 1 (`HPCOS_SKIP_CUTSCENES_AUTO=1`, 2 runs) and from a Start press at step 601
+is identical to the run without it and to the build before this change, **through 4,500 world steps**; the cut
+(3,725 steps) took 15.3 / 15.4 s instead of 62.1-66.3 s (241-253 passes a second, about 4x). Shots at 3730, 3740,
+3760, 3800, 3900, 4100, 5000 are byte-identical with and without the skip (3727, the first after it, shows the camera a
+frame apart: the presented frame's latency); the world is drawn at once (this cut ends with its letterbox retracting,
+no black). Voices (`RECOMP_APU_VOICE_LOG=1`, which now also logs a voice's natural end): at the cut's last step the
+same 10 voices are on in both runs, all started before the cut, none of the cut's; the voice starts after it come at
+the same offsets (+340, +691, +957, +5,840 ms ... within 30 ms). The output dump is silent during the skip and back
+right after it. A 4.5x pass rate was measured before the APU wait (276/s).
+
+**Not proven:** a choice prompt in a cut, a cut that ends in a level change, the pause in a cut (unit tests only);
+other levels than the Burrow; owner play.
+
 ## 4. Port features
 
 - **Settings menu** (the NFS ports' overlay): this game's rows in `engine/src/overlay/`. Pages: Display, Graphics, Audio, Input,
