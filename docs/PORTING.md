@@ -590,6 +590,12 @@ recording without the skip (rec3) replays IDENTICAL, and so with the skip at eve
 still differs at 3857 as before (nothing in this change moved it); recordings made with the build before this change
 that cross a part gap may not replay with it where their gap took a frame more.
 
+**Left on host time (review, 2026-12-20):** a hook on a request the worker already reaped attaches nothing (the hold
+makes it rare): its count stays out, the next pass waits 2 s, logs and resets, and a callback that comes after the
+reset takes the place of a newer one (also logged by the wait). The audio block that was being made when the skip
+starts is the game's own speed (wall clock), as is all sound before the skip. The music streamer's reads are not
+counted.
+
 **Not proven:** a choice prompt in a cut, a cut that ends in a level change, the pause in a cut (unit tests only);
 other levels than the Burrow; owner play.
 

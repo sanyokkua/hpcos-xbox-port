@@ -123,6 +123,7 @@ static void started(void)
 {
     uint64_t t0 = now_us();
     int depth;
+    xa2_set_mute(1);                 /* before the switch: no block of the skip is heard */
     mcpx_apu_ff_start();
     depth = xbox_gil_suspend();
     while (!mcpx_apu_ff_ready() && now_us() - t0 < 100000u) {   /* its blocks on our clock before the first pass */
@@ -136,7 +137,6 @@ static void started(void)
     s_t0 = now_us();
     s_shown = 0;
     s_w0 = MEM32(WORLD_STEPS);
-    xa2_set_mute(1);
     if (cut_log())
         fprintf(stderr, "[cutscene] fast-forward from world step %u (camera %u, control %08X)\n", s_w0,
                 MEM32(CAMERA_MODE), MEM32(CONTROL));
@@ -290,11 +290,11 @@ void hpcos_cuts_pass_end(int hidden)
     }
     t0 = now_us();
     mcpx_apu_ff_advance(PASS_US);
-    while (mcpx_apu_ff_behind_us() > 0 && now_us() - t0 < 1000000u) {   /* 1 s at most: an APU stopped by the game */
+    while (mcpx_apu_ff_behind_us() >= 0 && now_us() - t0 < 1000000u) {   /* the block due now too; 1 s at most */
         struct timespec d = { 0, 50000L };
         nanosleep(&d, NULL);
     }
-    if (mcpx_apu_ff_behind_us() > 0)
+    if (mcpx_apu_ff_behind_us() >= 0)
         late("the APU", (long)mcpx_apu_ff_behind_us());
     xbox_gil_resume(depth);
     last = now_us();
