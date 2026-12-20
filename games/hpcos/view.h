@@ -22,6 +22,10 @@ int  hpcos_view_only_wide(void);        /* inside a draw only the wide view made
 int  hpcos_view_cull_twice(uint32_t ret);
 void hpcos_view_cull_stock(int wide_culled, int stock_culled);
 
+/* the front end's shape (4:3 with bars) */
+void hpcos_view_frame(void);             /* once a present */
+void hpcos_view_picture(void);           /* after the Picture row set a shape */
+
 /* 2D */
 void hpcos_view_hud(int on);
 void hpcos_view_text(int on);             /* a text box (subtitles, hints): the middle even in the HUD */

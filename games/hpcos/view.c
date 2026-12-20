@@ -323,6 +323,36 @@ void hpcos_view_cull_stock(int wide_culled, int stock_culled)
         s_draw[s_depth - 1].only_wide = 1;
 }
 
+/* ---- the front end's shape -------------------------------------------------------------------------------------- */
+
+extern double xbox_video_aspect(void);
+extern void xbox_video_set_aspect(double want);
+
+static double s_picture;   /* the Picture row's shape, put back when play begins */
+static int s_shape_level = -1;
+
+/* Once a present: the front end is drawn 4:3 with bars (hpcos_shape), play at the Picture row's shape. */
+void hpcos_view_frame(void)
+{
+    int front = MEM32(0x00527B78u) == 51;
+    if (s_picture == 0.0)
+        s_picture = xbox_video_aspect();
+    if (front == s_shape_level)
+        return;
+    s_shape_level = front;
+    xbox_video_set_aspect(hpcos_shape(front ? 51u : 0u, s_picture));
+    if (view_log())
+        fprintf(stderr, "[view] %s: picture %.3f\n", front ? "front end" : "play", xbox_video_aspect());
+}
+
+/* The Picture row set a shape: kept for play, the front end stays 4:3. */
+void hpcos_view_picture(void)
+{
+    s_picture = xbox_video_aspect();
+    if (s_shape_level == 1)
+        xbox_video_set_aspect(4.0 / 3.0);
+}
+
 /* ---- 2D ---------------------------------------------------------------------------------------------------------- */
 
 enum { K_MIDDLE, K_HUD, K_FLARE };   /* then 3..255: a HUD string (hpcos_text_kind) */

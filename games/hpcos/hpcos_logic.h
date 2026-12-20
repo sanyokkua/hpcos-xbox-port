@@ -80,6 +80,15 @@ static inline unsigned hpcos_run(const unsigned char *kind, unsigned n, unsigned
     return k - from;
 }
 
+/* The picture's shape for a level ([0x527B78]): the front end (51: the legal screen, the movies, the title, Options,
+ * the loading screen) is 4:3 with bars, play keeps the Picture row's shape. The front end's backdrops are 4:3 pictures
+ * (three 256-wide tiles) over a 3D sky; widened, the sky showed bright at the sides of the title's darkening and of
+ * Options' black, and stretched they would distort the logos. */
+static inline double hpcos_shape(uint32_t level, double picture)
+{
+    return level == 51u ? 4.0 / 3.0 : picture;
+}
+
 /* The screen objects' 2D (0x38A00, a sprite list) is HUD only when the world render draws it in play (its call returning
  * to 0x4B3ED: the action buttons). The render's other call (return 0x4B474) draws the in-play scroll menu (inventory,
  * TO DO, maps: 0x4E470 answers that it is open), whose check boxes belong on the scroll in the 4:3 middle; the front end

@@ -201,6 +201,12 @@ int main(void)
         CHECK(!hpcos_objects_hud(0x0004D42Fu));
     }
 
+    {   /* the front end (level 51) is drawn 4:3 with bars; play keeps the Picture row's shape */
+        CHECK(hpcos_shape(51, 1.547) == 4.0 / 3.0);
+        CHECK(hpcos_shape(5, 1.547) == 1.547);
+        CHECK(hpcos_shape(0, 16.0 / 9.0) == 16.0 / 9.0);
+    }
+
     if (fails) return 1;
     {   /* a string moved as one piece: its span [x0, x1] to [n0, n1], every x in it mapped linearly */
         CHECK(hpcos_span_map(100.0f, 100.0f, 300.0f, 180.0f, 330.0f) == 180.0f);

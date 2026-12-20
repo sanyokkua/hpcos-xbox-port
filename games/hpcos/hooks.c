@@ -62,6 +62,7 @@ void sub_00134D70(void)
         return;
     }
     int main_loop = MEM32(esp) == 0x00013277u;
+    hpcos_view_frame();
     sl_lock_swap();
     sl_world_update(0);
     hpcos_present_probe();

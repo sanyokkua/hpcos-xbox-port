@@ -28,6 +28,8 @@ extern "C" {
 void nv2a_mtl_post_reload(void);
 void xa2_set_master_volume(float v);
 void game_picture_set(const char *screen);   // apple/mac_main.c
+// view.c keeps the front end 4:3 after a Picture change; this empty default serves the settings table test
+__attribute__((weak)) void hpcos_view_picture(void) {}
 extern volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size;
 extern volatile int nv2a_vk_scale_pct, nv2a_vk_fxaa, nv2a_vk_aniso, nv2a_vk_square;
 void xbox_pad_set_vibration(int on);   // common/xbox_pad.cpp
@@ -40,7 +42,9 @@ volatile int hpcos_skip_cutscenes = -1;
 static const char *const k_screen[] = {"4:3", "16:9", "Screen"};
 static const char *const k_screen_v[] = {"4:3", "fit", "screen"};
 static void apply_picture(int choice, int at_start) {   // at start the host has set the shape already
-  if (!at_start) game_picture_set(k_screen_v[choice]);
+  if (at_start) return;
+  game_picture_set(k_screen_v[choice]);
+  hpcos_view_picture();
 }
 
 static void vibration_apply(int choice, int) { xbox_pad_set_vibration(choice); }
