@@ -18,7 +18,7 @@ This is **not** HP1's engine (HP1 Xbox is Warthog, XDK 5659). Only the platform 
 | Boot, movies, menus, saves | work in scripted runs; boot 20 of 20; logo, Warner and intro movies through the video overlay |
 | Game speed | step lock at 59.94 Hz on by default; a 14,227-step seeded recording replays identically (3 runs, a stall, 1x and 4x) |
 | Installer, DMG | kit SwiftUI installer; headless install / Stop / Remove and the upgrade from a 0.1.3 folder (saves moved, changed settings kept) checked |
-| Tweaks | Skip Logo Movies done; Skip Cutscenes being rewritten |
+| Tweaks | Skip Logo Movies done; Skip Cutscenes rewritten: off by default, identical to no skip (step log), about 4x |
 | Picture, pause, rows | in progress |
 | Owner play test | not yet |
 
