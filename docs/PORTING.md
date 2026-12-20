@@ -570,8 +570,9 @@ at each `ret` into per-thread `g_call_zf`..`g_call_pf` (runtime), a caller with 
 calling such an entry, and the reader loads them. Any other call clears the tracked flags. Every `_flags` fallback
 left now prints `WARNING flag join` with the reason.
 
-**Result:** 0 never-set conditions left (8 REPE/REPNE ones are real); no warning; 1,191 bodies changed (1,006 only lose
-dead blocks, 204 compute OF in `adc`/`sbb`, 8 hand flags across a call; 6 alias bodies gone); the lift is 52 MB instead of 65.
+**Result:** 0 never-set conditions left (8 REPE/REPNE ones are real); no warning; 1,191 bodies changed (1,006 lose dead
+blocks, 204 compute OF in `adc`/`sbb` (28 both), 8 hand flags across a call, 1 drops a join write after a call;
+6 alias bodies gone); the lift is 52 MB instead of 65.
 `stubcheck` 3 stubs, 0 real code; `switchaudit` loses only the dispatchers in dead code (495 -> 375 switches, no new short
 one). Lifter tests: the 11 known failures, nothing new; ctest 28/28; smoke OK; the 14,227-step Burrow replay
 IDENTICAL. HP1 (same lifter): 215 -> 201 never-set conditions, all 201 in D3DX data decoded as code (`sub_001F20D0`,
