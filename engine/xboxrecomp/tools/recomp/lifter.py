@@ -414,6 +414,12 @@ MIXED_WIDTH_SETTERS = {"cmp": "__mixed_width_cmp", "test": "__mixed_width_test"}
 # write. A condition needing any other flag gets None (the caller warns).
 EFLAGS_STATE = "__eflags"
 EFLAG_VARS = {"Z": "_ezf", "C": "_ecf", "S": "_esf", "O": "_eof", "P": "_epf"}
+# Flags handed across a call (per-thread, recomp_types.h): a callee whose
+# caller reads its flags after the call writes them at its ret, and a caller
+# writes its own before calling an entry that reads them (the MSVC CRT's x87
+# helpers return ZF this way). The reader loads them into _e*f.
+CALL_FLAG_VARS = {"Z": "g_call_zf", "C": "g_call_cf", "S": "g_call_sf",
+                  "O": "g_call_of", "P": "g_call_pf"}
 _EFLAG_PROBE = (("Z", "je"), ("C", "jb"), ("S", "js"), ("O", "jo"),
                 ("P", "jp"))
 # Flags each consumer reads, by the condition code after the j/set/cmov.
@@ -1510,6 +1516,14 @@ class Lifter:
         manual_functions: addresses replaced through recomp_lookup_manual
         """
         self.func_db = func_db or {}
+        # Entries that read their caller's flags, and callees whose caller
+        # reads theirs after the call: start -> flags (letters of ZCSOP).
+        # Planned by the translator over every function (see CALL_FLAG_VARS).
+        self.flag_in = {}
+        self.flag_exporters = {}
+        # Hand-overs that could not be written: (address, what).
+        self.handoff_misses = []
+        self.uses_eflag_vars = False
         self.label_db = label_db or {}
         self.abi_db = abi_db or {}
         self.xbe_data = xbe_data
@@ -4045,6 +4059,30 @@ def _edge_flag_stmt(setter, ops, bits):
     return " ".join(parts) + f" /* flags to the join: {setter} */"
 
 
+def call_flag_import(bits):
+    """Statements loading the flags a call handed over into _e*f."""
+    return " ".join(f"{EFLAG_VARS[b]} = {CALL_FLAG_VARS[b]};" for b in bits) + (
+        " /* flags handed across the call */")
+
+
+def _call_flag_export(lifter, insn, setter, ops, bits, what):
+    """`g_call_zf = ...;` for the flags `bits` from the state (setter, ops).
+
+    A flag the state cannot give is recorded in lifter.handoff_misses (the
+    translator warns), never guessed.
+    """
+    exprs = flag_bit_exprs(setter, ops) if setter else {}
+    missing = [b for b in bits if b not in exprs]
+    if missing:
+        lifter.handoff_misses.append(
+            (insn.address, f"{what}: no source for {''.join(missing)}"))
+    parts = [f"{CALL_FLAG_VARS[b]} = ({exprs[b]}) ? 1 : 0;"
+             for b in bits if b in exprs]
+    if setter == EFLAGS_STATE:
+        lifter.eflags_reads.update(b for b in bits if b in exprs)
+    return " ".join(parts) + f" /* flags handed over: {what} */" if parts else None
+
+
 def _note_flag_read(lifter, insn, setter, resolved):
     """Record what a flag consumer read: for the translator's join plan."""
     if setter == EFLAGS_STATE:
@@ -4249,6 +4287,23 @@ def lift_basic_block(lifter, bb, flag_state=None, edge_bits=None):
             results = lifter._lift_neg(
                 curr, curr.operands, preserve_carry=preserve)
         else:
+            # Flags handed across a call: a call or tail jump into an entry
+            # that reads them, and the ret of a callee whose caller reads them.
+            hand = None
+            target = curr.call_target if curr.is_call else (
+                curr.jump_target if curr.mnemonic == "jmp"
+                and not (lifter.func_start <= (curr.jump_target or 0)
+                         < lifter.func_end) else None)
+            if target in lifter.flag_in:
+                hand = (lifter.flag_in[target], f"0x{target:08X} reads them")
+            elif curr.is_ret and lifter.func_start in lifter.flag_exporters:
+                hand = (lifter.flag_exporters[lifter.func_start],
+                        "the caller reads them")
+            if hand:
+                stmt = _call_flag_export(lifter, curr, last_flag_setter,
+                                         last_flag_ops, hand[0], hand[1])
+                if stmt:
+                    stmts.append(stmt)
             results = lifter.lift_instruction(insns[i])
             # A REPE/REPNE compare whose count is zero leaves EFLAGS alone,
             # but `_flags` would keep whatever it last held -- 0 on entry --
@@ -4267,7 +4322,19 @@ def lift_basic_block(lifter, bb, flag_state=None, edge_bits=None):
         stmts.extend(results)
 
         # Track flag-setting instructions
-        if (curr.mnemonic in ("xadd", "lock xadd") and len(curr.operands) >= 2
+        if curr.is_call:
+            # A call leaves the flags its callee left: those it hands over
+            # (loaded into _e*f here), or none known. Keeping the caller's
+            # state across the call read the caller's own compare from before
+            # the call (CoS 0x12709F, after `call 0x129235`).
+            bits = lifter.flag_exporters.get(curr.call_target)
+            if bits:
+                stmts.append(call_flag_import(bits))
+                lifter.uses_eflag_vars = True
+                last_flag_setter, last_flag_ops = EFLAGS_STATE, tuple(bits)
+            else:
+                last_flag_setter, last_flag_ops = None, []
+        elif (curr.mnemonic in ("xadd", "lock xadd") and len(curr.operands) >= 2
                 and curr.operands[0].type == "mem"
                 and (_operand_width(curr.operands[0]) or 4) == 4):
             last_flag_setter, last_flag_ops = "__xadd_sum", list(curr.operands)
