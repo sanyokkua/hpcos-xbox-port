@@ -4081,8 +4081,9 @@ def call_flag_import(bits, set_cf, slot, va):
         parts.append(f"{EFLAG_VARS[b]} = _hand ? {CALL_FLAG_VARS[b]} : 0;")
     if set_cf and "C" in bits:
         parts.append("_cf = _ecf;")
-    parts.append(f'if (!_hand) RECOMP_UNIMPL("flags read, none handed over",'
-                 f' 0x{va:08X}u);')
+    # Braced: the register pass puts spills and reloads around the call.
+    parts.append(f'if (!_hand) {{ RECOMP_UNIMPL("flags read, none handed over",'
+                 f' 0x{va:08X}u); }}')
     return "{ " + " ".join(parts) + " } /* flags handed across the call */"
 
 

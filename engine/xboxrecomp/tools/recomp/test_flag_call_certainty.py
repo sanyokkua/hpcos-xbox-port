@@ -31,7 +31,7 @@ def _rel(op, at, target):
     return bytes([op]) + ((target - (at + 5)) & 0xFFFFFFFF).to_bytes(4, "little")
 
 
-def _lift(funcs, manual=()):
+def _lift(funcs, manual=(), leaf=False):
     """funcs: {offset: bytes}. Returns (translator, {start: C body})."""
     size = max(o + len(b) for o, b in funcs.items()) + 0x10
     img = bytearray(b"\xcc" * size)
@@ -45,7 +45,11 @@ def _lift(funcs, manual=()):
     t = FunctionTranslator(bytes(img), db)
     t.lifter.manual_functions = set(manual)
     saved = {k: os.environ.get(k) for k in ("RECOMP_LEAF_LOCALS", "RECOMP_REG_LOCALS")}
-    os.environ.update(RECOMP_LEAF_LOCALS="0", RECOMP_REG_LOCALS="0")
+    if leaf:
+        os.environ.pop("RECOMP_LEAF_LOCALS", None)
+        os.environ.pop("RECOMP_REG_LOCALS", None)
+    else:
+        os.environ.update(RECOMP_LEAF_LOCALS="0", RECOMP_REG_LOCALS="0")
     try:
         bodies = {s: t.translate_function(s, db[s]) for s in sorted(db) if s not in manual}
     finally:
@@ -87,7 +91,9 @@ def _run(bodies, calls, extra_c=""):
         r = subprocess.run([cc, "-O1", "-w", "-DRECOMP_GENERATED_CODE", "-I", HEADER_DIR,
                             c_path, "-o", exe], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr[-3000:]
-        out = subprocess.run([exe], check=True, capture_output=True, text=True).stdout.split()
+        r = subprocess.run([exe], check=True, capture_output=True, text=True)
+    _run.stderr = r.stderr
+    out = r.stdout.split()
     return [(int(out[i]), int(out[i + 1])) for i in range(0, len(out), 2)]
 
 
@@ -410,3 +416,16 @@ def test_callee_ending_on_inc_keeps_the_callers_carry():
     got = _run(bodies, [(BASE, v, 0, 0) for v in (4, 5)])
     if got is not None:
         assert [x for x, _ in got] == [1, 0], got
+
+
+def test_certain_hand_over_logs_nothing_with_registers_in_locals():
+    # The CRT shape with the register pass on (as in the game): the hand-over
+    # is found every time, so the run logs no missing one. The register pass
+    # puts spills around the log call; an unbraced `if` logged every time.
+    f, x = BASE + 0x40, BASE + 0x60
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("83f805c3")}, leaf=True)
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (4, 5)])
+    if got is not None:
+        assert [e for e, _ in got] == [0, 1], got
+        assert "unimpl" not in _run.stderr, _run.stderr
