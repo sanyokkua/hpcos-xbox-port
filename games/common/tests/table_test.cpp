@@ -68,9 +68,10 @@ int main() {
   }
   // the Xbox's look by default: 4:3, original gamma, no effects. The rows with a game hook (Picture, 60 fps,
   // Square Pixels) are checked where the game has them.
-  // Harry Potter's Picture defaults to Screen: its Hor+ is proven to leave the game as at 4:3 (docs/PORTING.md).
+  // The Harry Potter games' Picture defaults to Screen: their Hor+ is proven to leave the game as at 4:3
+  // (docs/PORTING.md).
   const OverlayRow *pic = find("Picture");
-  if (pic) CHECK(!std::strcmp(pic->values[pic->def], std::string(OVERLAY_PREFIX) == "HP1" ? "screen" : "4:3"));
+  if (pic) CHECK(!std::strcmp(pic->values[pic->def], std::string(OVERLAY_PREFIX) == "HP1" || std::string(OVERLAY_PREFIX) == "HPCOS" ? "screen" : "4:3"));
   CHECK(find("Gamma") && find("Gamma")->def == 0);
   if (std::string(OVERLAY_PREFIX) == "FO2") CHECK(!find("Effects"));                 // its own bloom; ours showed nothing
   else CHECK(find("Effects") && find("Effects")->def == 0);

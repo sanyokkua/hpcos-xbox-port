@@ -431,6 +431,62 @@ Not proven: other levels and level changes, cutscene skip, saves and loads, a na
 time (the sync covers the reads the game thread polls; the level loader's own states are set by worker callbacks before
 the seed point).
 
+## 3n. Picture (Hor+), the settings menu's pause, the 0.2.0 rows (2026-12-20)
+
+**Picture** (`games/hpcos/view.c`, hooks in `hooks.c`; the 2D placement is the shared `engine/src/common/wideview.c`).
+The title draws 4:3 only. Its main camera 0x50C1D4 keeps the horizontal half-angles at +0 / +4 (read by the frustum test
+0x34950) and the aspect pair at +0xE4 / +0xE8 (read by the projection 0x11100 and the CPU projection 0x15540). Each
+frame the loop 0x13170 updates the world, sets the projection (0x11100 from 0x131E0) and renders (0x35190 from
+0x131EB); the render 0x34D50 first runs the camera update 0x28230 once more (its camera modes set the FOV from the
+aspect: a wide aspect there reached the game, logged as a camera that is not 4:3 at the next pass), then draws. The
+wide pass is therefore the projection call alone and the draw after that camera update up to the render's return:
+the aspect and both half-angles (h' = atan(w tan h), w = picture aspect / (4/3)) are widened at its start and after
+each camera install 0x42990, and put back at its end. Game logic that reads the camera runs outside it; the off-screen
+test 0xF55D0 and the screen-to-world helper 0xF2960 check that and get the stock camera if not (never seen).
+
+*The "last drawn" stamp.* The entity draws 0x20210 / 0x31E20 store the world step in [entity+0xF8] when their cull
+0x39880 passes, and logic reads "steps since drawn". The cull tests the camera of the entity's room (a heap copy that
+the room walk 0x49EB0 / 0x48A10 cuts from the main camera to the portals it was seen through, so from the wide view).
+In the pass the cull of a draw runs twice: the wide answer decides the draw, the stock answer (the room's window cut to
+the stock half-angles for that call) the stamp. When only the wide view sees an entity, the stamp, 0x31E20's flags
+(+0xE8, +0x114, +0x117) and the Eurocom random pair are put back after the draw. In the walk below 1,500 (Screen at
+1.16) to 3,900 (16:9) such draws per 600 passes; none of them drew a random number.
+
+*2D.* All 2D quads go through 0x1A360 into one batch (four 0x1C-byte vertices a quad at 0x4A0D78, count [0x4BCDF4],
+640x480 space), drawn by 0x1A630. Quads are marked when queued: in play (mode state 4, not level 51) the HUD 0xAC370
+and the screen objects 0x38A00 (the A / B / X / Y action buttons) go to the picture's edges, each string of the text
+drawer 0x33870 as one piece (a subtitle's justified words were split to both edges before), text boxes 0xAC450 to the
+middle; the lens flare 0x31930 stays where the wide camera put it; everything else (menus, pause, front end) goes to
+the 4:3 middle; full-width quads (cutscene bars, fades) stay full width. Movies are the video overlay, placed in the
+title's 640x480 display: the renderer drew them from the picture's left edge; the game switch `nv2a_mtl_overlay_43`
+(set in `game.c`) puts them in the 4:3 middle with bars.
+
+*Proof* (step lock, `tools/record_play.sh`, seed 1234): one recording at 4:3 from New Game: the Burrow's two opening
+cutscenes, then 4,500 steps of walking, turning, a jump and a spell by `HPCOS_PAD_STEPS` (23 pad changes, 12,000 world
+steps). Replays at 4:3, 16:9 (window 1280x720), 16:10 (`RECOMP_ASPECT=1.6`, 1280x800) and Screen, run at the same
+time: IDENTICAL over all 12,000 steps (world steps, level, camera mode, the Eurocom pair, rand()'s state, Harry's
+position). Repeated with the final build at 4:3, 16:9 and Screen: IDENTICAL again (16:9: 3,900 wide-only entity draws per 600 passes, none with a random draw). Presented pictures
+at the same steps show the same scene with more at the sides (Ron, barrels, the far wall), round button icons, the
+action buttons at the right edge, whole subtitles. **Default: Screen** (`table_test` checks it).
+Not proven: other levels than the Burrow (the stamp and room logic are the same code everywhere), saves and loads.
+Known: on the front end's legal screen two faint 1-pixel lines show at the top at Screen (the edges of two empty
+256-wide tiles, squeezed to the 4:3 middle); not seen in play or menus.
+
+**Pause** (`pause.c`, HP1's pattern). Opening the settings menu in play presses the game's own Start for pad 1 after
+its XInputGetState until its pause flag ([0x52FF3C] & 0x100) is set, then releases it, only when the pause check
+0x4F0D0 would open it: mode state 4, not the front end, no save screen, not loading, the screen not black, Harry not
+held by a scene ([0x5302A4] & 0x8000) and a level with a pause. Logged: `[pause] menu opened: in play ... the game's
+pause menu is up after 1 polls`; in a cutscene `a scene holds Harry ... the game goes on`; on the title `not in play`.
+Closing the menu leaves the game's pause up (Start resumes, as on the Xbox). Exit Game is the overlay's own quit: the
+game's Quit Game only returns to its title. The press comes before the pad recorder, so a recording keeps it.
+
+**Rows.** Measured base: `[GPU] surface ... pitch 2560 clip 640x480`, so Resolution Scale names 640x480 per step
+(the 1x shot is 640x480 at the window's shape). Gamma: the game loads an identity DAC ramp once (`[xdk] DAC palette:
+r 0/128/255`), so Original is the Xbox's look. Effects: Off / Bloom with the renderer's default scene votes (bloom ran
+in 600 of 600 frames in play, 367 in the window with a load); no AO row. Sound: `RECOMP_APU_BIN_STATS=1` over the
+logos, intro, cutscenes and play shows bins 0, 1, 2 (centre), 4 and 5 busy, never 3 (LFE): the stereo mix folds the
+centre and surrounds in, so no LFE row. No Detail Distance (no LOD table). Row-by-row evidence: `docs/settings-audit.md`.
+
 ## 4. Port features
 
 - **Settings menu** (the NFS ports' overlay): this game's rows in `engine/src/overlay/`. Pages: Display, Graphics, Audio, Input,
@@ -481,6 +537,7 @@ Debug switches added for this game:
 | `HPCOS_PROBE_FLIP=1` | present intervals and late flips |
 | `HPCOS_REPLAY_AT_WARP=1` | start the replay's clock once the warped level is in play |
 | `HPCOS_FF_AUTO=1` | skip every cutscene as it starts |
+| `HPCOS_VIEW_LOG=1\|2` | Hor+ counts every 600 passes (2: the 2D runs and their kinds every 600th flush) (3n) |
 | `RECOMP_FF_END_VOICES=0` | a skipped cutscene's sounds play on after the skip (3k) |
 
 ## Verification
