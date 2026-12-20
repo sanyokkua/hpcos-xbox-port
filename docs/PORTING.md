@@ -545,6 +545,51 @@ same 10 voices are on in both runs, all started before the cut, none of the cut'
 the same offsets (+340, +691, +957, +5,840 ms ... within 30 ms). The output dump is silent during the skip and back
 right after it. A 4.5x pass rate was measured before the APU wait (276/s).
 
+**Host timing (2026-12-20).** The owner's 52-minute recording (Skip Cutscenes on, Start pressed at world step 1034,
+one fast-forward to 3726 across the part gap) replays identically only to tick 3856: at 3857 the Eurocom pair differs,
+Harry and the C runtime's rand equal. Searched with the replay tools:
+- The replays agree with each other. 21 replays of it reached 3857, identical to each other through about 3,980 steps
+  and all different from the recording there with the same values (two more left it at the part gap, below): plain, two at once with six busy loops, 300 ms stalls
+  at steps 1030, 2000 and 3800, Resolution Scale 1x, 5x (the scale the owner had then) and 6x, the pass counters set to
+  the recording's (2,892 and 2,893 instead of 832), the logo movies played (as in the owner's session), the APU's block
+  phase moved by 0-4 ms. The step log's right part (passes, vblanks) differs between replays too (94 to 114 pictures
+  shown in the fast-forward): not a cause. The cause is in the live session and was not found.
+- What differs: counting the pair's steps between step lines, the recording made one draw more at step 3856 and one
+  fewer every step from 3858. In the replays (a log of every draw with its caller), the draws per step there are the
+  particles (0x3F1F0, six sites) and the entity draw callback 0xC0140 (from the render's entity draw 0x20210), which
+  draws random(100) when its sound call 0x1E060 gives a handle; it drops from 3 to 2 a step at 3860. So in the
+  recording a sound of that callback ended or did not start about two steps earlier: the sound state differed.
+
+Found and fixed (both only while it runs):
+- **The part gap's length followed the host's disk.** Between the cut's parts the boot loader moves one state a pass
+  (each read's callback sets the next), and the stream reader 0x1136C0 chains 8 KB chunks on the file cache's worker.
+  The hidden passes lasted a console frame of wall time, so the gap's length was the load's wall time in frames: 2
+  replays of about 20 had 13 steps instead of 12 (DIFFER at tick 1601), and a slow disk (`HPCOS_FC_DELAY_US=3000`,
+  the worker waiting 3 ms a request) made it longer every time (DIFFER at 1601). Now every pass, shown or not, ends
+  once the loaders' and the stream reader's callbacks hooked so far have come (`filecache.c` `hpcos_fc_pending`,
+  `hpcos_logic.h` `hpcos_fc_tracked_cb`; counted out before the hook, which calls a done read's callback at once, and
+  in after the callback returned with its loader state written; the chunk callback hooks the next chunk inside, so
+  the count holds while it chains; never below 0; a callback that never comes costs one 2 s wait, logged). With 3 ms and 10 ms a request the gap is 12 steps, identical to the recording. The game at its own speed
+  (no skip) still takes as many passes as its reads take frames: that is the game's own timing, unchanged.
+- **The APU's blocks started on the wall clock's deadline.** `mcpx_apu_ff_start` now starts them on the title's clock
+  (block edges at the same offsets from the first pass in every run), and the first pass waits until the APU is on it
+  (`mcpx_apu_ff_ready`). The sound already played before the skip stays on the wall clock, as without it. No step of the Burrow changed with the phase
+  moved by 0-4 ms; done because the end of a sound that falls near a pass edge would.
+- A pass that gives up a wait (2 s for the callbacks, 1 s for the APU, was 0.1 s), or skips them with a guest lock
+  held (the worker may need it; not seen), is logged; `HPCOS_SKIP_CUTSCENES_LOG=2`
+  logs every pass (shown, the loads, the callbacks out, the APU's lag).
+
+**Proof** (seed 1234, M1 Pro): a new recording with Start pressed in the cut (`RECOMP_PAD_SCRIPT`; the skip from world
+step 85 to 3726, 10,014 steps) replays IDENTICAL 4 times: plain, two at once with six busy loops, the same with a 400 ms
+stall in the skip (step 2000), and a slow disk (5 ms, and with the final build 8 ms, a request) with a stall (500 ms at
+step 5000; 300 ms in the part gap at 1595). The short replays of the owner's recording to tick 1,700 (across the gap)
+are identical with 3 ms and 10 ms a request. The skip took
+13.8-16.7 s for 3,641 passes (213-264 a second, about 4x); the voice log shows no speech after it (only the yard's
+short sounds); shots at 1000, 3730, 3900 and 5000 look right (3730: the next scene with its subtitle). The 14,227-step
+recording without the skip (rec3) replays IDENTICAL, and so with the skip at every cut (`_AUTO`). The owner's recording
+still differs at 3857 as before (nothing in this change moved it); recordings made with the build before this change
+that cross a part gap may not replay with it where their gap took a frame more.
+
 **Not proven:** a choice prompt in a cut, a cut that ends in a level change, the pause in a cut (unit tests only);
 other levels than the Burrow; owner play.
 
