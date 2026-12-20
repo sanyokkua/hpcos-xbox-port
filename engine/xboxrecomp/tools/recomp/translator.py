@@ -26,7 +26,7 @@ from .disasm import Disassembler
 from .lifter import MIXED_WIDTH_SETTERS, EFLAGS_STATE
 from .lifter import _edge_flag_stmt, flag_bit_exprs
 from .lifter import call_flag_import, _call_flag_export, _operand_width
-from .lifter import INEXACT_FLAG_WRITERS
+from .lifter import INEXACT_FLAG_WRITERS, unsure_flag_writer
 from .lifter import (Lifter, lift_basic_block, detect_seh_helpers,
                      _RESULT_SNAPSHOT_SETTERS, _as_addr_set,
                      detect_setjmp_helpers, _func_ident, _operand_width)
@@ -1998,10 +1998,15 @@ class FunctionTranslator:
                               or insns[-1].mnemonic in ("int3", "ud2", "hlt")):
                 sites.add(insns[-1].end_address)
                 falls_into[start] = insns[-1].end_address
+        def inexact(insns):
+            return any(i.mnemonic in INEXACT_FLAG_WRITERS for i in insns)
+
+        # An entry with flags the lifter does not model exactly takes none
+        # (its fallback stays, with a warning).
         flag_in = {}
         for start, insns in bodies.items():
             bits = _entry_flag_reads(insns)
-            if bits and start in sites:
+            if bits and start in sites and not inexact(insns):
                 flag_in[start] = bits
 
         # Every function in a hand-over computes _cf: an export or a fallback
@@ -2035,6 +2040,14 @@ class FunctionTranslator:
                     continue
                 bits = "".join(b for b in "ZCSOP" if b in reads)
                 callee = insn.call_target
+                if inexact(insns):
+                    if reads:
+                        doubts.append(
+                            f"WARNING flag join: 0x{insn.address:08X} call: the"
+                            f" flags read after it ({bits}) are not handed over"
+                            f" (this function has flags the lift does not model"
+                            f" exactly); kept from before the call")
+                    continue
                 if callee in bodies and _sets_all_flags_at_every_ret(bodies[callee]):
                     # Its flags at every ret are its own: all of them go back
                     # (also where the code after the call only may read them),
@@ -2824,6 +2837,8 @@ class FunctionTranslator:
         instructions, blocks = self.decode_function(start, end)
         self.lifter.flags_inexact = any(i.mnemonic in INEXACT_FLAG_WRITERS
                                         for i in instructions)
+        self.lifter.flags_unsure = any(
+            unsure_flag_writer(i.mnemonic, list(i.operands)) for i in instructions)
         if not blocks:
             return None
 

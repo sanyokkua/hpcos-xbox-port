@@ -576,3 +576,38 @@ def test_a_caller_with_inexact_flags_hands_nothing_to_an_entry():
         t, bodies = _lift({0: a, 0x40: entry})
         assert "g_call_in_sp = esp" not in bodies[BASE], (mid, bodies[BASE])
         assert any("no source for" in w for w in t.flag_join_warnings), (mid, t.flag_join_warnings)
+
+
+def test_neg_and_variable_shifts_hand_nothing_to_an_entry():
+    # A: <neg ax | cmp eax,1; shl eax,cl>; call E | E: jl/je ... -- neg's OF
+    # and a shift by a count that may be 0 are not exact: nothing handed (warned).
+    e = BASE + 0x40
+    for mid, entry in (("66f7d8", "7c03"), ("83f801" "d3e0", "7403")):
+        pre = bytes.fromhex(mid)
+        a = pre + _rel(0xE8, BASE + len(pre), e) + b"\xc3"
+        t, bodies = _lift({0: a, 0x40: bytes.fromhex(entry + "31c0" "c3" "b801000000" "c3")})
+        assert "g_call_in_sp = esp" not in bodies[BASE], (mid, bodies[BASE])
+        assert any("no source for" in w for w in t.flag_join_warnings), (mid, t.flag_join_warnings)
+
+
+def test_a_caller_with_inexact_flags_loads_no_hand_back():
+    # A: cmp eax,1; call F; ucomiss xmm0,xmm1; adc eax,0; ret | F: test eax,eax; ret
+    f = BASE + 0x40
+    a = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, f) + bytes.fromhex("0f2ec1" "83d000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("85c0c3")})
+    assert "g_call_zf" not in bodies[BASE], bodies[BASE]
+    # with a read of F's flags too (jb before ucomiss): kept, and warned
+    a = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, f) + bytes.fromhex(
+        "7204" "0f2ec1" "83d000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("85c0c3")})
+    assert "g_call_zf" not in bodies[BASE], bodies[BASE]
+    assert any("does not model" in w for w in t.flag_join_warnings), t.flag_join_warnings
+
+
+def test_an_entry_with_inexact_flags_takes_none():
+    # A: cmp eax,1; call E | E: jb t; ucomiss xmm0,xmm1; ... -- E is no flag_in.
+    e = BASE + 0x40
+    a = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, e) + b"\xc3"
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("7203" "0f2ec1" "c3" "b801000000" "c3")})
+    assert "g_call_in_sp" not in bodies[BASE], bodies[BASE]
+    assert any("no code in the lift hands over" in w for w in t.flag_join_warnings), t.flag_join_warnings

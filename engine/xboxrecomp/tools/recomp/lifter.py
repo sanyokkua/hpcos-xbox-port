@@ -659,6 +659,20 @@ FCOMI_SETTERS = ("fcompi", "fcomip", "fucomi", "fucompi", "fucomip", "fcomi", "s
 # AH; popf): a function with one hands no flags across a call.
 INEXACT_FLAG_WRITERS = frozenset(SSE_COMPARES + FCOMI_SETTERS + ("popf", "popfd"))
 
+_SHIFTS = ("shl", "sal", "shr", "sar", "rol", "ror", "rcl", "rcr", "shld", "shrd")
+
+
+def unsure_flag_writer(mnemonic, ops):
+    """Whether a flag state from this instruction may be wrong in the lift:
+    neg's OF, and a shift or rotate by a count that may be 0 (which leaves
+    the flags alone, while the lift derives them from the result)."""
+    if mnemonic == "neg":
+        return True
+    if mnemonic in _SHIFTS and len(ops) >= 2:
+        count = ops[-1]
+        return getattr(count, "type", None) != "imm" or not (count.imm & 31)
+    return False
+
 
 def _lahf_value(flag_setter, flag_ops):
     """C expression for the byte LAHF loads, or None if a flag is unknown."""
@@ -1534,8 +1548,10 @@ class Lifter:
         self.export_marker_miss = False
         # Calls after which the callee's flags are loaded (the plan's).
         self.flag_import_sites = set()
-        # The function being lifted has an INEXACT_FLAG_WRITERS instruction.
+        # The function being lifted has an INEXACT_FLAG_WRITERS instruction;
+        # flags_unsure: one unsure_flag_writer says yes to.
         self.flags_inexact = False
+        self.flags_unsure = False
         self.label_db = label_db or {}
         self.abi_db = abi_db or {}
         self.xbe_data = xbe_data
@@ -4110,8 +4126,15 @@ def _call_flag_export(lifter, insn, setter, ops, bits, what, sp,
     the translator's warning.
     """
     exprs = flag_bit_exprs(setter, ops) if setter else {}
-    if lifter.flags_inexact:
-        exprs = {}      # flags this function may not model exactly: none
+    base = next((k for k, m in MIXED_WIDTH_SETTERS.items() if m == setter),
+                setter)
+    if (lifter.flags_inexact
+            or (slot == "g_call_in_sp"
+                and (unsure_flag_writer(base, ops or ())
+                     or (setter == EFLAGS_STATE and lifter.flags_unsure)))):
+        # Flags this function may not model exactly: none. (A ret's hand-back
+        # is certified: its last writer on every path is an exact one.)
+        exprs = {}
     # A carry this function does not track (code the plan did not see, such
     # as a recovered switch arm) is no source either.
     missing = [b for b in bits if b not in exprs
