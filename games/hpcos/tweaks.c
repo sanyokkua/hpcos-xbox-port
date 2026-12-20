@@ -14,10 +14,14 @@
  * Two clocks the game reads outside its passes are kept in step with the passes, so the game does exactly what it
  * does at its own speed (the step log is identical, world step by world step):
  * - the APU: the game's sound emitters poll their sounds' end (0x415A0 -> 0x1D230) and then draw their next sound
- *   from the random pair; the APU's clock follows the passes while it runs (mcpx_apu_ff_*), one console frame of
- *   sound produced per pass, the pass waiting for it;
- * - file loads: a cut in two parts loads the next part between them (the boot loader at 0x1BE8C8), with file-cache
- *   callbacks on host time; a hidden pass while a read is not done or a loader runs lasts a console frame.
+ *   from the random pair; the APU's clock follows the passes while it runs (mcpx_apu_ff_*, its blocks counted from
+ *   the start), one console frame of sound produced per pass, the pass waiting for it;
+ * - file loads: a cut in two parts loads the next part between them (the boot loader at 0x1BE8C8, one read a pass,
+ *   each read's callback setting its next state; the stream reader 0x1136C0 chaining 8 KB chunks). Each pass ends
+ *   once every such callback hooked so far has come (filecache.c hpcos_fc_pending), as at the game's own speed,
+ *   where a read is done well within a console frame: how many passes the load takes no longer depends on how fast
+ *   the host reads (HPCOS_FC_DELAY_US, a slow disk, proves it). A hidden pass while a read is not done or a loader
+ *   runs also lasts a console frame (time for what is not counted, as the music streamer's reads).
  * The sound is muted while it runs (xa2_set_mute). Speech is played at the passes' rate, so the cut's lines end
  * with it, as without the skip (voice logs: the same voices on at the cut's end).
  *
@@ -26,7 +30,7 @@
  *
  * Dev switches: HPCOS_SKIP_CUTSCENES_AUTO=1 starts it at every cut as a press would (for proofs: the same pad input
  * with and without it); HPCOS_SKIP_CUTSCENES_LOG=1 logs each start and stop (world step, passes, passes per
- * second, wall time). */
+ * second, wall time), =2 every pass too (shown, the loads, the callbacks out, the APU's lag). */
 #define RECOMP_GENERATED_CODE 1   /* the register names (eax, esp, ...) */
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,9 +45,11 @@ extern volatile int nv2a_pb_skip_draws;
 void mcpx_apu_ff_start(void);                /* apu/apu.h */
 void mcpx_apu_ff_advance(int64_t us);
 int64_t mcpx_apu_ff_behind_us(void);
+int mcpx_apu_ff_ready(void);
 void mcpx_apu_ff_stop(void);
 extern int xbox_gil_suspend(void);
 extern void xbox_gil_resume(int depth);
+extern long xbox_cs_held(void);
 
 #define CAMERA_MODE  0x0050C2E4u
 #define CONTROL      0x005302A4u
@@ -65,6 +71,17 @@ static int env_on(const char *name)
     return e && *e == '1';
 }
 
+/* HPCOS_SKIP_CUTSCENES_LOG: 1 each start and stop, 2 every pass too. */
+static int cut_log(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("HPCOS_SKIP_CUTSCENES_LOG");
+        on = e && (*e == '1' || *e == '2') ? *e - '0' : 0;
+    }
+    return on;
+}
+
 static uint64_t now_us(void)
 {
     struct timespec t;
@@ -78,6 +95,8 @@ static int skip_on(void)
         hpcos_skip_cutscenes = env_on("HPCOS_SKIP_CUTSCENES");
     return hpcos_skip_cutscenes;
 }
+
+static void late(const char *what, long n);
 
 static HpcosCutSkip s_k;
 static int s_choice;                 /* a choice prompt's handler ran since the last read */
@@ -102,13 +121,23 @@ static void state(HpcosCutState *s)
 
 static void started(void)
 {
+    uint64_t t0 = now_us();
+    int depth;
+    xa2_set_mute(1);                 /* before the switch: no block of the skip is heard */
     mcpx_apu_ff_start();
+    depth = xbox_gil_suspend();
+    while (!mcpx_apu_ff_ready() && now_us() - t0 < 100000u) {   /* its blocks on our clock before the first pass */
+        struct timespec d = { 0, 50000L };
+        nanosleep(&d, NULL);
+    }
+    xbox_gil_resume(depth);
+    if (!mcpx_apu_ff_ready())
+        late("the APU's start", 0);
     s_passes = 0;
     s_t0 = now_us();
     s_shown = 0;
     s_w0 = MEM32(WORLD_STEPS);
-    xa2_set_mute(1);
-    if (env_on("HPCOS_SKIP_CUTSCENES_LOG"))
+    if (cut_log())
         fprintf(stderr, "[cutscene] fast-forward from world step %u (camera %u, control %08X)\n", s_w0,
                 MEM32(CAMERA_MODE), MEM32(CONTROL));
 }
@@ -118,7 +147,7 @@ static void stopped(void)
     double s = (now_us() - s_t0) / 1e6;
     mcpx_apu_ff_stop();
     xa2_set_mute(0);
-    if (env_on("HPCOS_SKIP_CUTSCENES_LOG"))
+    if (cut_log())
         fprintf(stderr, "[cutscene] back to normal at world step %u: %lu passes in %.2f s (%.0f a second)\n",
                 MEM32(WORLD_STEPS), s_passes, s, s > 0 ? s_passes / s : 0.0);
 }
@@ -201,13 +230,14 @@ int hpcos_cuts_hidden(void)
     return !s_present;
 }
 
-/* A pass's end (D3D Swap, or in its place for a hidden pass). While it runs, the APU's clock moves on by one pass
- * (one console frame, 1/59.94 s) and the pass waits until the APU has produced it: voices start, play and end in
- * step with the passes, as at the game's own speed (the game polls its sounds' end: 0x1D230 from the sound emitters'
- * update 0x415A0, which then draws its next sound at random). A hidden pass while a file read is not done or a
- * loader runs (a cut's next part loads between two parts; the file cache's callbacks come on host time) lasts a
- * console frame, as shown. Both waits release the guest lock (the file cache's worker and the DirectSound threads
- * run guest code). */
+/* A pass's end (D3D Swap, or in its place for a hidden pass), shown or not. While it runs, the pass waits until the
+ * loads' callbacks hooked so far are in (the file cache's worker serves them on host time: the loaders move one
+ * state a pass, as at the game's own speed), then the APU's clock moves on by one pass (one console frame,
+ * 1/59.94 s) and the pass waits until the APU has produced it: voices start, play and end in step with the passes
+ * (the game polls its sounds' end: 0x1D230 from the sound emitters' update 0x415A0, which then draws its next sound
+ * at random). A hidden pass while a file read is not done or a loader runs also lasts a console frame, as shown.
+ * The waits release the guest lock (the file cache's worker and the DirectSound threads run guest code); one that
+ * gives up (2 s, 1 s) is logged. */
 static int s_loading;   /* a file-cache poll found its read not done in this pass */
 
 void hpcos_cuts_loading(void)
@@ -217,27 +247,55 @@ void hpcos_cuts_loading(void)
 
 #define PASS_US 16683u   /* 1/59.94 s */
 
+/* A wait that gave up: the pass goes on without it, and the skip is no longer the game at its own speed (logged). */
+static void late(const char *what, long n)
+{
+    static int said;
+    if (said++ < 10)
+        fprintf(stderr, "[cutscene] world step %u: a pass went on without %s (%ld)\n", MEM32(WORLD_STEPS), what, n);
+}
+
 void hpcos_cuts_pass_end(int hidden)
 {
     static uint64_t last;
     uint64_t t = now_us(), t0 = t;
-    int loading = s_loading, depth;
+    int loading = s_loading, loaders, depth;
     s_loading = 0;
     if (!s_k.ff) {
         last = t;
         return;
     }
+    if (cut_log() == 2)
+        fprintf(stderr, "[cutscene] pass: world step %u, %s, read not done %d, loaders %u/%u, callbacks out %d, %llu us,"
+                " APU %lld us behind\n", MEM32(WORLD_STEPS), hidden ? "hidden" : "shown", loading, MEM32(BOOT_LOADER),
+                MEM32(LEVEL_LOADER), hpcos_fc_pending(), (unsigned long long)(t - last), (long long)mcpx_apu_ff_behind_us());
+    loaders = MEM32(BOOT_LOADER) != BOOT_LOADER_IDLE || MEM32(LEVEL_LOADER) != 0u;   /* read under the guest lock */
+    if (xbox_cs_held() > 0) {        /* a guest lock the worker may need: no waits (not seen at Swap) */
+        late("its waits (a guest lock held)", xbox_cs_held());
+        last = now_us();
+        return;
+    }
     depth = xbox_gil_suspend();
-    if (hidden && (loading || MEM32(BOOT_LOADER) != BOOT_LOADER_IDLE || MEM32(LEVEL_LOADER) != 0u) &&
-        t - last < PASS_US) {
+    if (hidden && (loading || loaders) && t - last < PASS_US) {
         struct timespec d = { 0, (long)(PASS_US - (t - last)) * 1000L };
         nanosleep(&d, NULL);
     }
-    mcpx_apu_ff_advance(PASS_US);
-    while (mcpx_apu_ff_behind_us() > 0 && now_us() - t0 < 100000u) {   /* 0.1 s at most: an APU stopped by the game */
+    while (hpcos_fc_pending() > 0 && now_us() - t0 < 2000000u) {   /* the loads' callbacks in (2 s at most) */
         struct timespec d = { 0, 50000L };
         nanosleep(&d, NULL);
     }
+    if (hpcos_fc_pending() > 0) {
+        late("a file-cache callback", (long)hpcos_fc_pending());
+        hpcos_fc_pending_reset();   /* one lost callback costs one wait, not one per pass */
+    }
+    t0 = now_us();
+    mcpx_apu_ff_advance(PASS_US);
+    while (mcpx_apu_ff_behind_us() >= 0 && now_us() - t0 < 1000000u) {   /* the block due now too; 1 s at most */
+        struct timespec d = { 0, 50000L };
+        nanosleep(&d, NULL);
+    }
+    if (mcpx_apu_ff_behind_us() >= 0)
+        late("the APU", (long)mcpx_apu_ff_behind_us());
     xbox_gil_resume(depth);
     last = now_us();
 }

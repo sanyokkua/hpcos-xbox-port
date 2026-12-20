@@ -26,6 +26,8 @@
 - Resolution Scale shows the size each step draws (from the game's 640×480).
 - Skip Cutscenes rewritten (now off by default): Start or Back in a cutscene runs it to its end about 4x as fast,
   silent. The game afterwards is exactly as without the skip (checked step by step), and no speech plays on after it.
+  It no longer depends on how fast the computer reads the disk: a cutscene in two parts took one step more now and
+  then, so a recording made with the skip could stop replaying.
 - Lifter: no live branch is left on a flag nothing sets. The C runtime's asin/acos and pow now take their NaN and
   infinity paths, and a timer routine its 64-bit compare, like the Xbox; code that cannot run is no longer lifted.
   Flags cross a call only where they were written for that call; everywhere else a branch reads what it read
