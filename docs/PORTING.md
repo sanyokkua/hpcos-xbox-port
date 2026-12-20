@@ -153,7 +153,7 @@ The owner played about 10 minutes from a recording and a log. What was wrong, an
    `sub_00016D40`). The game systems' init `sub_0004ABF0` (from the game mode's init 0x34D00) sets it to -1; the owner's
    game had saving off in Borgin & Burkes, after the Burrow's End Day. 0.1.x then kept the slot through that reset in
    play (`HPCOS_KEEP_SLOT`); **0.2.0 removed it** (section 6: the reset runs only at start-up on the Xbox; End Day keeps
-   the slot; the silent scroll matches the empty-stub bug of 3c). Retail has no save menu: autosave-free, scrolls only; "Continue" on the title
+   the slot; the silent scroll matches the empty-stub bug of 3d). Retail has no save menu: autosave-free, scrolls only; "Continue" on the title
    appears once a save exists (bit 0x10 of `[0x547030]`).
 2. **The boot/load stall, found.** The loaders' file-cache callbacks (`[0x1BE8C8]` boot, `[0x436F2C]` level) published
    their next state, then released the request and stored its result (the file id). The release blocks on the cache's lock
@@ -700,7 +700,7 @@ A Claude and a Codex reviewer read the tree and a 60-minute log separately; thei
   it in play. A read of the code (Codex, 2026-12-20) found that init only in the top-level game init (0x34D00, from
   0x352B0 before the frame loop): no path reaches it in play, and End Day (script opcode 0x66, day advance 0x4D740 to
   0x4ADB0) keeps the slot. The owner's "scroll does nothing" matches the 0.1.x empty stub at 0x4DD30 (the scroll's save
-  request, 3c), fixed before. The hook never acted (its logs show only `in play: 0`), so it was removed; the 14,227-step
+  request, 3d), fixed before. The hook never acted (its logs show only `in play: 0`), so it was removed; the 14,227-step
   replay is identical without it. A scroll after End Day is still on the owner's check list.
 - **Screen:** draws that only the wider view adds restore the fields the game's logic reads and the engine's random
   pair; the C runtime's `rand` is only logged. Identical over 14,227 steps in the Burrow; other levels in the play test.
