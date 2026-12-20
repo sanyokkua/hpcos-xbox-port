@@ -74,6 +74,7 @@ static void hpcos_seed(uint32_t seed)
 {
     uint32_t a, b;
     const char *passes = getenv("HPCOS_SEED_PASSES");
+    fprintf(stderr, "[lock] level start: the pass counters %u %u %u\n", MEM32(PASSES), MEM32(UPDATES), MEM32(RENDERS));
     hpcos_eurocom_seed(seed, &a, &b);
     MEM32(EUROCOM_A) = a;
     MEM32(EUROCOM_B) = b;
