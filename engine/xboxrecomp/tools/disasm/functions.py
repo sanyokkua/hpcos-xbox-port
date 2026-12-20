@@ -19,6 +19,10 @@ from .loader import BinaryImage, SectionInfo
 from .xrefs import XRefTracker
 from .labels import LabelManager, Label, LabelType
 
+# Instructions whose immediate is a number: it never names code to enter.
+_NUMBER_IMMEDIATES = frozenset({
+    "test", "and", "or", "xor", "cmp", "add", "sub", "adc", "sbb", "imul"})
+
 # Flag use, for _reads_flags_on_entry (the translator's lists, plus the
 # conditional jumps that test a register instead of a flag).
 _FLAG_READERS = frozenset({
@@ -1049,10 +1053,11 @@ class FunctionDetector:
         callable. The alternative -- a stub that returns immediately -- silently
         skips the epilogue and leaks the caller's frame.
         """
-        # Addresses a branch or call reaches. An immediate (`push offset fn`,
-        # `mov reg, offset fn`) does not count for a flag read: the code that
-        # takes an address as a value enters it by an indirect call or jump,
-        # without the flags of the code before it.
+        # Addresses code reaches: branches, calls, and immediates a mov or
+        # push stores (`push offset fn`, `mov reg, offset fn`: a pointer the
+        # code may call through). An immediate an arithmetic or test
+        # instruction uses is a number, never an address something enters
+        # (`test ebx, 0x40400`).
         branched = set()
         by_end = {}
         for insn in self.engine.instructions.values():
@@ -1060,6 +1065,9 @@ class FunctionDetector:
             for target in (insn.jump_target, insn.call_target):
                 if target is not None:
                     branched.add(target)
+            if (insn.imm_ref is not None
+                    and insn.mnemonic.lower() not in _NUMBER_IMMEDIATES):
+                branched.add(insn.imm_ref)
         for addr, end in sorted(self._alias_entries.items()):
             if addr in self.functions:
                 continue
@@ -1069,14 +1077,16 @@ class FunctionDetector:
             if (addr not in branched and self._reads_flags_on_entry(addr)
                     and not self._code_starts_fresh(addr, by_end)):
                 # The second half of a flag test, or a flag read inside
-                # another instruction, that no branch reaches: a function
+                # another instruction, that nothing reaches: a function
                 # starts with its flags unset, so an entry here would take
-                # the jcc on a constant. A data word or an immediate that
-                # happens to equal the address (0x000C0001 in Chamber of
-                # Secrets, the `je` after a null test inside sub_000BF4E0;
-                # `test ebx, 0x40400`) is the usual source. A real entry
-                # reached only through a pointer may read flags its caller set
-                # (a carry in), but code before it ends first.
+                # the jcc on a constant. A data word or an arithmetic
+                # immediate that happens to equal the address (0x000C0001 in
+                # Chamber of Secrets, the `je` after a null test inside
+                # sub_000BF4E0) is the usual source. A real entry reached
+                # only through a pointer may read flags its caller set (a
+                # carry in), but code before it ends first. A mov or push
+                # immediate keeps the entry: it may be a pointer; the
+                # translator warns when it reads flags no code hands over.
                 continue
             section = self.image.get_section_at_va(addr)
             sec_name = section.name if section else ""
