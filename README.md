@@ -153,8 +153,8 @@ To remove the game, open the installer and choose **Remove**.
   the Leaky Cauldron (0.1.x froze at its cellar door). Later chapters were not played yet.
 - **Wide pictures (16:9, Screen)** are for play: the front end (title, Options) and the movies keep their 4:3 shape with
   bars, and the scroll menus (inventory, TO DO, maps) stay in the 4:3 middle, as on the Xbox.
-- **Skip Cutscenes** fast-forwards differently from run to run (the picture and the game are fine; a recording made with it on
-  replays only up to the first skipped cutscene). Being fixed.
+- **Skip Cutscenes** replays the same way every time from 0.2.0's latest build on (a recording with a skipped cutscene
+  replays identically). The owner's first play-test recording, made before that fix, replays only to its third minute.
 - **No reverb.** The stand-in for the Xbox's sound chip runs no effect programs; this affects every port on this engine.
 - **Only the USA Xbox disc.** The PAL edition is not supported.
 
