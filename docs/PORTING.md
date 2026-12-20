@@ -477,7 +477,7 @@ the stock half-angles for that call) the stamp. When only the wide view sees an 
 
 *2D.* All 2D quads go through 0x1A360 into one batch (four 0x1C-byte vertices a quad at 0x4A0D78, count [0x4BCDF4],
 640x480 space), drawn by 0x1A630. Quads are marked when queued: in play (mode state 4, not level 51) the HUD 0xAC370
-and the screen objects 0x38A00 (the A / B / X / Y action buttons) go to the picture's edges, each string of the text
+and the screen objects 0x38A00 when the world render draws them (the A / B / X / Y action buttons) go to the picture's edges, each string of the text
 drawer 0x33870 as one piece (a subtitle's justified words were split to both edges before), text boxes 0xAC450 to the
 middle; the lens flare 0x31930 stays where the wide camera put it; everything else (menus, pause, front end) goes to
 the 4:3 middle; full-width quads (cutscene bars, fades) stay full width. Movies are the video overlay, placed in the
@@ -492,8 +492,33 @@ position). Repeated with the final build at 4:3, 16:9 and Screen: IDENTICAL agai
 at the same steps show the same scene with more at the sides (Ron, barrels, the far wall), round button icons, the
 action buttons at the right edge, whole subtitles. **Default: Screen** (`table_test` checks it).
 Not proven: other levels than the Burrow (the stamp and room logic are the same code everywhere), saves and loads.
-Known: on the front end's legal screen two faint 1-pixel lines show at the top at Screen (the edges of two empty
-256-wide tiles, squeezed to the 4:3 middle); not seen in play or menus.
+
+*After the owner's play test (2026-12-20): the title's dark rectangle and the TO DO list's check boxes.*
+Title: the clouds filled the wide screen but the dark fade over their lower part covered only the 4:3 middle. Cause:
+the front end's backdrop is a 3D sky (widened with the camera, so it fills the picture) under 2D screen objects
+(0x38A00 from 0x4D2E0, sprite callback 0x38030): two full-screen layers of three 256x512 tiles each, the logo
+(sprite textures 0x11-0x13) and the darkening (0x22-0x24; a dev dump of the queued quads and their objects, not kept). Both went to the
+4:3 middle, so the sides showed the bright sky. Options is the same (one opaque layer: black and the band art).
+Stretching the darkening alone looked right on the title but needs the textures named; stretching all layers distorts
+the logos. Fix (`view.c` `hpcos_view_frame`, from the Swap hook; `hpcos_shape` in `hpcos_logic.h`): while the level
+is 51 (legal screen, movies, title, Options) the picture's shape is 4:3, so the renderer draws the whole front end
+4:3 with bars, as on the Xbox; play (from the loading screen of New Game on) keeps the Picture row's shape. A Picture
+change on the front end is kept for play (`options.cpp` calls `hpcos_view_picture`). This also removes the legal
+screen's two faint lines (the edges of two empty tiles) seen before at Screen.
+TO DO: the check boxes were drawn left of the paper, on the scroll's left roller. Cause: they are screen objects,
+and 0x4B290 draws the screen objects from two places: the world render in play (call returning to 0x4B3ED: the action
+buttons) and the in-play scroll menu (inventory, TO DO, maps; 0x4E470 answers that it is open; return 0x4B474). Both
+were HUD, so the boxes (x 103 of 640, left third) went to the left edge while the 3D scroll and its text stayed in
+the middle. Fix (`hooks.c`, `hpcos_objects_hud`): only the world render's screen objects are HUD; the scroll menu's
+stay with the scroll in the 4:3 middle (its action buttons too, where the Xbox draws them over the scroll's corner).
+Check (presented shots at the owner's display, 3456x2234 drawable, before = the `migrate/kit-0.2.0` build): title at
+Screen and 16:9 before: bright sky at the sides, after: bars (first lit column 239 = (3456 - 2234 x 4/3) / 2); title
+at 4:3 the same before and after; Options after: bars; TO DO (Diagon Alley, `HPCOS_WARP=5:0`, Back then R three
+times) at Screen, 16:9 and 4:3: the box next to its task on the paper; in play the action buttons still at the right
+edge at Screen and 16:9; a subtitle in the Burrow's opening cutscene whole and centred before and after; movies keep
+their bars. The rec3 replay (Picture Screen, 14,227 ticks): IDENTICAL. ctest 28/28, `tests/shared_neutral.sh` ok,
+`tools/smoke.sh hpcos 75` OK. Not checked: the in-play pause's Quit Game back to the title (the level becomes 51
+again, so the title is 4:3 again by the same check), the Picture row changed live on the front end.
 
 **Pause** (`pause.c`, HP1's pattern). Opening the settings menu in play presses the game's own Start for pad 1 after
 its XInputGetState until its pause flag ([0x52FF3C] & 0x100) is set, then releases it, only when the pause check

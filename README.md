@@ -153,8 +153,8 @@ To remove the game, open the installer and choose **Remove**.
   the Leaky Cauldron (0.1.x froze at its cellar door). Later chapters were not played yet.
 - **Slow motion in two shops** (Mulpeppers' Apothecary at exactly half speed, Gambol & Japes now and then), at every
   Resolution Scale. The cause is found: the renderer's W-buffer depth path costs too much GPU time there. A fix is in work.
-- **Two 2D spots at wide pictures** (16:9, Screen): the TO DO list's checkboxes sit left of the paper, and the title menu's
-  dark panel does not cover the whole menu. Being fixed; 4:3 is right.
+- **Wide pictures (16:9, Screen)** are for play: the front end (title, Options) and the movies keep their 4:3 shape with
+  bars, and the scroll menus (inventory, TO DO, maps) stay in the 4:3 middle, as on the Xbox.
 - **Skip Cutscenes** fast-forwards differently from run to run (the picture and the game are fine; a recording made with it on
   replays only up to the first skipped cutscene). Being fixed.
 - **No reverb.** The stand-in for the Xbox's sound chip runs no effect programs; this affects every port on this engine.
