@@ -654,6 +654,11 @@ SSE_COMPARES = ("comiss", "comisd", "ucomiss", "ucomisd")
 # The x87 compares that write EFLAGS, and sahf (the fnstsw idiom); their outcome is g_fp_cmp.
 FCOMI_SETTERS = ("fcompi", "fcomip", "fucomi", "fucompi", "fucomip", "fcomi", "sahf")
 
+# Flag writers the lifter does not model exactly (the SSE compares leave _cf
+# alone and read ucomisd's operands as floats; sahf answers from g_fp_cmp, not
+# AH; popf): a function with one hands no flags across a call.
+INEXACT_FLAG_WRITERS = frozenset(SSE_COMPARES + FCOMI_SETTERS + ("popf", "popfd"))
+
 
 def _lahf_value(flag_setter, flag_ops):
     """C expression for the byte LAHF loads, or None if a flag is unknown."""
@@ -1529,6 +1534,8 @@ class Lifter:
         self.export_marker_miss = False
         # Calls after which the callee's flags are loaded (the plan's).
         self.flag_import_sites = set()
+        # The function being lifted has an INEXACT_FLAG_WRITERS instruction.
+        self.flags_inexact = False
         self.label_db = label_db or {}
         self.abi_db = abi_db or {}
         self.xbe_data = xbe_data
@@ -4103,6 +4110,8 @@ def _call_flag_export(lifter, insn, setter, ops, bits, what, sp,
     the translator's warning.
     """
     exprs = flag_bit_exprs(setter, ops) if setter else {}
+    if lifter.flags_inexact:
+        exprs = {}      # flags this function may not model exactly: none
     # A carry this function does not track (code the plan did not see, such
     # as a recovered switch arm) is no source either.
     missing = [b for b in bits if b not in exprs

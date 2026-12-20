@@ -26,6 +26,7 @@ from .disasm import Disassembler
 from .lifter import MIXED_WIDTH_SETTERS, EFLAGS_STATE
 from .lifter import _edge_flag_stmt, flag_bit_exprs
 from .lifter import call_flag_import, _call_flag_export, _operand_width
+from .lifter import INEXACT_FLAG_WRITERS
 from .lifter import (Lifter, lift_basic_block, detect_seh_helpers,
                      _RESULT_SNAPSHOT_SETTERS, _as_addr_set,
                      detect_setjmp_helpers, _func_ident, _operand_width)
@@ -183,7 +184,8 @@ def _sets_all_flags_at_every_ret(instructions):
     ZCSOP itself, last, by one of _FULL_SETTERS: its flags at a ret are then
     certainly its own. A path that calls, leaves the body, runs off its end
     or ends on any other flag writer (inc keeps CF; a shift's OF) fails."""
-    if not instructions:
+    if not instructions or any(i.mnemonic in INEXACT_FLAG_WRITERS
+                               for i in instructions):
         return False
     index = {insn.address: k for k, insn in enumerate(instructions)}
     seen, work, rets = set(), [(0, "none")], 0
@@ -2820,6 +2822,8 @@ class FunctionTranslator:
                 print("  " + msg, file=sys.stderr)
         self.lifter.uses_eflag_vars = False
         instructions, blocks = self.decode_function(start, end)
+        self.lifter.flags_inexact = any(i.mnemonic in INEXACT_FLAG_WRITERS
+                                        for i in instructions)
         if not blocks:
             return None
 

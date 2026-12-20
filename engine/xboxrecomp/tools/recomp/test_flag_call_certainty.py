@@ -552,3 +552,27 @@ def test_sse_compares_are_not_certain_setters():
         t, bodies = _lift({0: a, 0x40: bytes.fromhex(body)})
         assert "g_call" not in bodies[f], (body, bodies[f])
         assert any("does not set all its flags" in w for w in t.flag_join_warnings), body
+
+
+def test_stale_carry_behind_a_final_test_is_not_certain():
+    # F: ucomiss xmm0,xmm1; adc eax,0; test eax,eax; ret -- the lifted adc
+    # reads a carry ucomiss never wrote: F hands nothing back (a warning).
+    f = BASE + 0x40
+    a = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, f) + bytes.fromhex(
+        "7403" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("0f2ec1" "83d000" "85c0" "c3")})
+    assert "g_call" not in bodies[f], bodies[f]
+    assert any("does not set all its flags" in w for w in t.flag_join_warnings)
+
+
+def test_a_caller_with_inexact_flags_hands_nothing_to_an_entry():
+    # A: cmp eax,1; <inexact>; call E | E: jb/je ... -- with ucomiss+inc,
+    # ucomisd, or mov ah,0+sahf in A, no flags are handed to E (warned).
+    e = BASE + 0x40
+    entry = bytes.fromhex("7203" "31c0" "c3" "b801000000" "c3")
+    for mid in ("0f2ec1" "42", "660f2ec1", "b400" "9e"):
+        pre = bytes.fromhex("83f801" + mid)
+        a = pre + _rel(0xE8, BASE + len(pre), e) + b"\xc3"
+        t, bodies = _lift({0: a, 0x40: entry})
+        assert "g_call_in_sp = esp" not in bodies[BASE], (mid, bodies[BASE])
+        assert any("no source for" in w for w in t.flag_join_warnings), (mid, t.flag_join_warnings)
