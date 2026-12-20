@@ -27,11 +27,14 @@ void game_picture_set(const char *screen);   // apple/mac_main.c
 extern volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size;
 extern volatile int nv2a_vk_scale_pct, nv2a_vk_fxaa, nv2a_vk_aniso, nv2a_vk_square;
 void xbox_pad_set_vibration(int on);   // common/xbox_pad.cpp
+// The live Tweaks row's switch, read by tweaks.c; -1 until the settings load (then tweaks.c reads the environment).
+volatile int hpcos_skip_cutscenes = -1;
 }
 
 #include "../common/engine_rows.inc"
 
 static void vibration_apply(int choice, int) { xbox_pad_set_vibration(choice); }
+static void skip_cutscenes_apply(int choice, int) { hpcos_skip_cutscenes = choice; }
 
 static OverlayRow g_rows[] = {
   ROW_DISPLAY
@@ -55,6 +58,13 @@ static OverlayRow g_rows[] = {
    "still play.",
    "None for the game: it carries on as if the logos had played to their end. Read at start: restart the game.",
    k_off_on, COUNT(k_off_on), 0, 1, 1, "HPCOS_SKIP_LOGOS", k_01, 0, 0, 0, 0, 0, 0},
+  {OV_TWEAKS, 0, "Skip Cutscenes",
+   "Start or Back in a cutscene plays the rest of it fast and silent, to its own end.",
+   "Press Start or Back while a cutscene runs: it goes by in a few seconds, a picture now and then, no sound; play "
+   "goes on where the cutscene ends, with its music. Choice prompts and the pause menu are left alone.",
+   "None for the game: the cutscene still runs every step, so what it sets up is the same; only seeing and hearing "
+   "it is skipped. Start and Back in a cutscene no longer reach the game.",
+   k_off_on, COUNT(k_off_on), 0, 0, 1, "HPCOS_SKIP_CUTSCENES", k_01, skip_cutscenes_apply, 0, 0, 0, 0, 0},
   ROW_KEYBOARD("Arrows or WASD move Harry and the menus; Enter acts and selects, Esc goes back. The full list is under Controls.")
 };
 

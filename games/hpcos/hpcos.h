@@ -25,6 +25,16 @@ int  hpcos_keep_slot(void);
 void hpcos_level_state(uint32_t machine);
 void hpcos_present_probe(void);
 
+/* tweaks.c (Skip Cutscenes) */
+extern volatile int hpcos_skip_cutscenes;   /* the row (options.cpp); -1 until the settings load */
+void hpcos_cuts_poll_begin(void);
+void hpcos_cuts_poll_end(void);
+void hpcos_cuts_pad(uint32_t state_va);
+void hpcos_cuts_choice(void);
+int  hpcos_cuts_hidden(void);
+void hpcos_cuts_pass_end(int hidden);
+void hpcos_cuts_loading(void);
+
 /* game addresses used by more than one file */
 #define HPCOS_SAVE_SLOT   0x0051DF64u   /* picked at New Game; -1: started without the save option */
 #define HPCOS_HARRY_LINK  0x00530408u   /* [ +0xAC ] Harry's object: non-zero in a level */
