@@ -175,7 +175,7 @@ If something breaks, the log (Other > Logs) says where; please attach it to an i
 | ![The settings menu, Tweaks page](docs/screenshots/settings-tweaks.webp) | |
 | The settings menu: Tweaks | |
 
-Taken on an M1 Pro, in a window; the game's 4:3 picture as Picture: Fit shows it.
+Taken with version 0.1.4 on an M1 Pro, in a window, at the game's 4:3 shape (Picture 4:3 in 0.2.0).
 
 ## How it works
 
