@@ -495,3 +495,13 @@ def test_export_needing_an_untracked_carry_writes_nothing():
                              "test", "esp")
     assert stmt is None, stmt
     assert t.lifter.handoff_misses, t.lifter.handoff_misses
+
+
+def test_only_calls_whose_flags_may_be_read_load_them():
+    # A: call F; je .. (reads) | B: call F; add esp,4; ret (sets them first)
+    f, b = BASE + 0x40, BASE + 0x20
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3")
+    bb = _rel(0xE8, b, f) + bytes.fromhex("83c404" "c3")
+    t, bodies = _lift({0: a, 0x20: bb, 0x40: bytes.fromhex("83f805c3")})
+    assert "g_call_zf" in bodies[BASE], bodies[BASE]
+    assert "g_call" not in bodies[b], bodies[b]

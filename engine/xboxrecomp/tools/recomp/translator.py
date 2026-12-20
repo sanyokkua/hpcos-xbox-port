@@ -1953,8 +1953,9 @@ class FunctionTranslator:
         (g_call_sp); what is not certain here is a warning, and the reader
         keeps the old lift's flags.
 
-        Returns (flag_in, exporters, cf_users, doubts): cf_users are the
-        functions that must compute _cf for a hand-over.
+        Returns (flag_in, exporters, cf_users, doubts, import_sites):
+        cf_users are the functions that must compute _cf for a hand-over;
+        import_sites, the calls after which the callee's flags are loaded.
         """
         manual = (set(getattr(self.lifter, "manual_functions", ()))
                   - set(getattr(self.lifter, "wrapped_functions", ())))
@@ -2004,6 +2005,7 @@ class FunctionTranslator:
         # may read it (OF after shl, CF from an add).
         doubts = []
         exporters = {}
+        import_sites = set()
         for start, insns in bodies.items():
             for k, insn in enumerate(insns):
                 target = (insn.call_target if insn.is_call else leaves(start, insn))
@@ -2032,8 +2034,10 @@ class FunctionTranslator:
                 callee = insn.call_target
                 if callee in bodies and _sets_all_flags_at_every_ret(bodies[callee]):
                     # Its flags at every ret are its own: all of them go back
-                    # (also where the code after the call only may read them).
+                    # (also where the code after the call only may read them),
+                    # loaded at this call.
                     exporters[callee] = "ZCSOP"
+                    import_sites.add(insn.address)
                     continue
                 if not reads:
                     continue        # nothing is known to read them: as before
@@ -2051,10 +2055,11 @@ class FunctionTranslator:
         cf_users = set(flag_in) | set(exporters)
         cf_users |= {s for s, t in falls_into.items() if t in flag_in}
         for start, insns in bodies.items():
-            if any((i.call_target if i.is_call else leaves(start, i))
-                   in (flag_in.keys() | exporters.keys()) for i in insns):
+            if any(i.address in import_sites
+                   or (i.call_target if i.is_call else leaves(start, i)) in flag_in
+                   for i in insns):
                 cf_users.add(start)
-        return flag_in, exporters, cf_users, doubts
+        return flag_in, exporters, cf_users, doubts, import_sites
 
     def _warn_flag_misses(self, name, misses, preds, incoming, out):
         """Warn, loudly, of each consumer left on the `_flags` fallback.
@@ -2808,6 +2813,7 @@ class FunctionTranslator:
         if self._call_flags is None:
             self._call_flags = self._plan_call_flags()
             self.lifter.flag_in, self.lifter.flag_exporters = self._call_flags[:2]
+            self.lifter.flag_import_sites = self._call_flags[4]
             for msg in self._call_flags[3]:
                 self.flag_join_warnings.append(msg)
                 print("  " + msg, file=sys.stderr)

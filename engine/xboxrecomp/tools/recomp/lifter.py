@@ -1527,6 +1527,8 @@ class Lifter:
         # A join-marker state that could not give a hand-over its flags (the
         # translator then materializes the joins).
         self.export_marker_miss = False
+        # Calls after which the callee's flags are loaded (the plan's).
+        self.flag_import_sites = set()
         self.label_db = label_db or {}
         self.abi_db = abi_db or {}
         self.xbe_data = xbe_data
@@ -2187,11 +2189,12 @@ class Lifter:
             # The source at the operand's width: `add ax, -1` reads the
             # immediate as 0xFFFFFFFF, which carried at bit 16 for any ax.
             w = _operand_width(ops[0]) or 4
-            mask = {1: " & 0xFFu", 2: " & 0xFFFFu"}.get(w, "")
+            mask = {1: "0xFFu", 2: "0xFFFFu"}.get(w)
+            nsrc = f"((uint32_t)({src}) & {mask})" if mask else src
             if m == "add":
-                out.append(f"_cf = (int)((((uint64_t)({dst}) + (uint64_t)((uint32_t)({src}){mask})) >> {w * 8}) & 1);")
+                out.append(f"_cf = (int)((((uint64_t)({dst}) + (uint64_t)({nsrc})) >> {w * 8}) & 1);")
             elif m == "sub":
-                out.append(f"_cf = (int)((uint32_t)({dst}) < ((uint32_t)({src}){mask}));")
+                out.append(f"_cf = (int)((uint32_t)({dst}) < (uint32_t)({nsrc}));")
             else:
                 out.append("_cf = 0; /* logical op clears CF */")
         out.append(_fmt_operand_write(ops[0], expr))
@@ -4131,7 +4134,7 @@ def _call_flag_handoff(lifter, curr, setter, ops):
             lifter, curr, setter, ops, lifter.flag_in[target],
             f"0x{target:08X} reads them", "esp - 4" if curr.is_call else "esp",
             "g_call_in_sp")
-    if curr.is_call and target in lifter.flag_exporters:
+    if curr.is_call and curr.address in lifter.flag_import_sites:
         # No hand-over left from earlier code may answer this call's.
         return "g_call_sp = 0;"
     if curr.is_ret and lifter.func_start in lifter.flag_exporters:
@@ -4384,7 +4387,8 @@ def lift_basic_block(lifter, bb, flag_state=None, edge_bits=None):
         stmts.extend(results)
 
         # Track flag-setting instructions
-        if curr.is_call and curr.call_target in lifter.flag_exporters:
+        if (curr.is_call and curr.call_target in lifter.flag_exporters
+                and curr.address in lifter.flag_import_sites):
             # A callee that sets all its flags itself on every path to its
             # rets hands them back (CoS 0x12709F reads the ZF `call
             # 0x129235` returns); after it they are all the callee's.
