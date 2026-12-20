@@ -9,6 +9,8 @@
   every row; Exit Game.
 - The game runs at the Xbox's own 59.94 steps a second whatever the Mac does (step lock).
 - Up to 8x resolution, still 60 fps on an M1 Pro (README).
+- Fixed slow motion in Mulpeppers' Apothecary (30 steps a second) and Gambol & Japes (25-50): the graphics
+  front end did needless work for every vertex. Both now run at 60 at 1x and 4x; the picture and the game are unchanged.
 - Skip Logo Movies (off by default) rewritten.
 - Removed two 0.1.x changes to the game that no longer had a cause: the save-slot keeper (the game never clears the slot
   in play; the silent scroll was a missing function fixed in 0.1.0) and the crate spawner's clean-up guard (its freeze
