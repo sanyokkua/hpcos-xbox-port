@@ -8,6 +8,7 @@
 #include "recomp_funcs.h"
 #include "xdk/xdk_hooks.h"
 #include "common/steplock.h"
+#include "devtools.h"
 #include "hpcos.h"
 #include "hpcos_logic.h"
 #include "pause.h"
@@ -125,8 +126,19 @@ void sub_000193E0(void)
     if (main_loop)
         hpcos_cuts_poll_begin();
     sub_000193E0_gen();
-    if (main_loop)
+    if (main_loop) {
+        hpcos_devtools_pass();   /* research switches (devtools.c), off unless set */
         hpcos_cuts_poll_end();
+    }
+}
+
+/* Harry's update (thiscall, ecx = Harry): the position log, teleport and differential capture (devtools.c). */
+extern void sub_00053710_gen(void);
+void sub_00053710(void)
+{
+    hpcos_harry_update_pre();
+    sub_00053710_gen();
+    hpcos_harry_update_post();
 }
 
 /* The choice prompt's handlers (Harry's state: its entry and its update): no cut while one runs (tweaks.c). */
