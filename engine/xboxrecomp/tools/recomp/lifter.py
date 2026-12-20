@@ -2184,11 +2184,14 @@ class Lifter:
             out.append(self._result_snapshot(ops, m, src_too=True))
         if self.needs_cf:
             # CF must be computed from the pre-write operands.
+            # The source at the operand's width: `add ax, -1` reads the
+            # immediate as 0xFFFFFFFF, which carried at bit 16 for any ax.
+            w = _operand_width(ops[0]) or 4
+            mask = {1: " & 0xFFu", 2: " & 0xFFFFu"}.get(w, "")
             if m == "add":
-                w = _operand_width(ops[0]) or 4
-                out.append(f"_cf = (int)((((uint64_t)({dst}) + (uint64_t)({src})) >> {w * 8}) & 1);")
+                out.append(f"_cf = (int)((((uint64_t)({dst}) + (uint64_t)((uint32_t)({src}){mask})) >> {w * 8}) & 1);")
             elif m == "sub":
-                out.append(f"_cf = (int)((uint32_t)({dst}) < (uint32_t)({src}));")
+                out.append(f"_cf = (int)((uint32_t)({dst}) < ((uint32_t)({src}){mask}));")
             else:
                 out.append("_cf = 0; /* logical op clears CF */")
         out.append(_fmt_operand_write(ops[0], expr))

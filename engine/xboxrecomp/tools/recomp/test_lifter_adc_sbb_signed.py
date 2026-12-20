@@ -117,3 +117,17 @@ def test_adc_sbb_signed_conditions_match_x86():
             assert got[k] == str(want), (op, cname, hex(c), hex(b), cf, got[k], want)
             k += 1
     assert k == len(got)
+
+
+def test_narrow_add_sub_carry_reads_the_source_at_its_width():
+    """`add ax, -1` / `sub al, -1`: the immediate is 0xFFFF / 0xFF, not 0xFFFFFFFF."""
+    from tools.recomp import test_flag_call_certainty as T
+    cases = [("6683c0ff", [0, 1, 0x10000], lambda a: int((a & 0xFFFF) + 0xFFFF > 0xFFFF)),
+             ("6683e8ff", [0, 0xFFFF], lambda a: int((a & 0xFFFF) < 0xFFFF)),
+             ("2cff", [0, 0xFF], lambda a: int((a & 0xFF) < 0xFF))]
+    for op, vals, model in cases:
+        t, bodies = T._lift({0: bytes.fromhex(op + "7203" "31c0" "c3" "b801000000" "c3")})
+        got = T._run(bodies, [(T.BASE, a, 0, 0) for a in vals])
+        if got is None:
+            return
+        assert [x for x, _ in got] == [model(a) for a in vals], (op, got)
