@@ -74,7 +74,33 @@ def test_entry_that_sets_carry_first_keeps_its_alias():
     assert not det._reads_flags_on_entry(BASE + len(BODY))
 
 
+def test_flag_test_named_only_by_an_immediate_gets_no_alias():
+    # A constant equal to the address (`mov ecx, JE`, `test ebx, JE`, `push JE`)
+    # is not a way in: code that takes an address as a value enters it by an
+    # indirect call or jump, with no flags of the code before JE. Chamber of
+    # Secrets kept six such aliases (0x20020, 0x40358, 0x40400, 0x40A60, 0x40A6C:
+    # `mov ecx, 0x40358`, `test ebx, 0x40400`), each opening on a never-set je.
+    data = BODY + bytes.fromhex("b9") + JE.to_bytes(4, "little") + bytes.fromhex("c3")
+    det = _detector(data, {JE: BASE + len(BODY)})
+    det._build_alias_entries()
+    assert JE not in det.functions
+
+
+def test_flag_read_inside_another_instruction_gets_no_alias():
+    # 0x80072 in Chamber of Secrets: the `74 24` inside `mov esi, [esp+8]`
+    # (8b 74 24 08) decodes as a je. Nothing reaches it and no code ends before
+    # it (the bytes before are the same instruction), so it is not an entry.
+    data = BODY + bytes.fromhex("8b742408" "c3")
+    det = _detector(data, {BASE + len(BODY) + 1: BASE + len(data)})
+    det.engine.decode_at(BASE + len(BODY) + 1)     # as an overlapping decode would
+    assert det._reads_flags_on_entry(BASE + len(BODY) + 1)
+    det._build_alias_entries()
+    assert BASE + len(BODY) + 1 not in det.functions
+
+
 if __name__ == "__main__":
+    test_flag_test_named_only_by_an_immediate_gets_no_alias()
+    test_flag_read_inside_another_instruction_gets_no_alias()
     test_flag_test_reached_by_no_branch_gets_no_alias()
     test_ordinary_instruction_keeps_its_alias()
     test_branch_target_keeps_its_alias()
