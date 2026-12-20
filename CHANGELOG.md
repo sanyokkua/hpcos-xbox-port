@@ -2,6 +2,17 @@
 
 ## 0.2.0 (not released)
 
+- New installer (the one shared by the Sorcerer's Stone and FlatOut ports): drop or pick the disc image, see each step,
+  Stop, Rebuild and Remove. Installed 0.1.x? Open it and choose **Rebuild**: your saves move to the new saves folder,
+  and only the settings you changed are kept (the old file stays as `settings-0.1.ini`).
+- New settings menu: Graphics, Sound, Controls (pad picture, remapping, a controller test), Tweaks, Other; plain help on
+  every row; Exit Game.
+- The game runs at the Xbox's own 59.94 steps a second whatever the Mac does (step lock).
+- Up to 8x resolution, still 60 fps on an M1 Pro (README).
+- Skip Logo Movies (off by default) rewritten.
+- Removed two 0.1.x changes to the game that no longer had a cause: the save-slot keeper (the game never clears the slot
+  in play; the silent scroll was a missing function fixed in 0.1.0) and the crate spawner's clean-up guard (its freeze
+  was a missing function too).
 - Widescreen: Picture 16:9 and Screen (the new default) show more of the world at the sides, at the game's own height;
   the HUD moves to the screen's edges, menus, the pause, subtitles and movies keep their 4:3 shape. Checked to play
   exactly as at 4:3. 4:3 is still there.
