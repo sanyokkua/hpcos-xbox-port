@@ -32,7 +32,7 @@ panel), macOS 27, branch `migrate/view`.
 | Master Volume (`RECOMP_VOLUME`) | 0 … **100 %** | APU output | live 100 → 90 %: `[overlay] Master Volume = 90%` | partly: no level measurement in this game |
 | Vibration (`RECOMP_VIBRATION`) | Off, **On** | `xbox_pad.cpp` | row present (shot); `RECOMP_RUMBLE_TRACE=1` saw no rumble report in the scripted runs | partly: needs the owner's pad and a rumbling scene |
 | Keyboard as Controller (`RECOMP_KEYBOARD`) | Off, **Without a controller**, Always | kit input | row present (shot) | partly: keys need a person |
-| Skip Logo Movies (`HPCOS_SKIP_LOGOS`, Tweaks) | **Off**, On | `game.c` | every audit run used it | proven (0.1.x) |
+| Skip Logo Movies (`HPCOS_SKIP_LOGOS`, Tweaks) | **Off**, On | `hooks.c` | every audit run used it; replay identical (section 4) | proven |
 | Skip Cutscenes (`HPCOS_SKIP_CUTSCENES`, Tweaks) | **Off**, On | `tweaks.c`, `hpcos_logic.h` | seeded replay of the Burrow opening with the skip from step 1 (`_AUTO`, 2 runs) and from a Start press at step 601: step log identical to the run without it through 4,500 steps, the cut's 3,725 steps in 15.3 s instead of 62-66 s; voices on at the cut's end the same as without it (none of the cut's); shots after the cut byte-identical from step 3730; Off: identical to the build without the feature; PORTING 3o | proven (the Burrow); not seen: a choice prompt, a level-change cut |
 
 Built-in rows seen in shots: Controls (the Xbox pad diagram with White (LB) / Black (RB), the key table, "Test
@@ -48,3 +48,25 @@ presents every vblank), **Square Pixels** (stays on, no row).
 `RECOMP_APU_BIN_STATS=1` over the logos, the intro, the opening cutscenes and play: busy bins 0 and 1 (front), 2
 (centre, down to -27 dBFS), 4 and 5 (surround); bin 3 (LFE) never. The shared stereo mix folds the centre (-3 dB) and
 the surrounds into left and right and drops only the LFE, so nothing is lost and no LFE row is offered.
+
+## 4. Replay matrix (2026-12-20, merged build `migrate/kit-0.2.0` 521eb34 and its parent)
+
+One recording from New Game (seed 1234: the Burrow's two opening cutscenes, then scripted walking; 14,227 world
+steps), replayed with one setting changed at a time. "Identical" = every step-log line's state fields (world step,
+level, camera mode, the engine's random pair, the C runtime's random state, Harry's position) match the recording.
+
+| Replay | Result |
+|---|---|
+| defaults (Screen, 2x) | identical, 14,227 of 14,227 |
+| Resolution Scale 8x (`HPCOS_SCALE=800`) | identical, 14,227 |
+| Anti-Aliasing Off (`HPCOS_FXAA=0`) | identical, 14,227 (a first run under load hit the recording's 270 s time limit at 14,209 with no difference; rerun with a longer limit) |
+| Anisotropic Filtering Off (`HPCOS_ANISO=0`) | identical, 14,227 |
+| Gamma Modern / Warm | identical, 14,227 each |
+| Effects Bloom | identical, 14,227 |
+| Picture Screen | identical, 14,227 (4:3, 16:9, 16:10 also identical over 12,000 steps, section 2) |
+| Master Volume 0 % | identical, 14,227 |
+| Skip Logo Movies On | identical, 14,227 |
+| Skip Cutscenes On at every cut (`HPCOS_SKIP_CUTSCENES_AUTO=1`) | identical, 14,227 |
+
+Earlier on the step-lock branch: 3 replays, a 700 ms stall at step 6000, and Resolution Scale 1x and 4x, each identical
+to the end.
