@@ -659,19 +659,23 @@ FCOMI_SETTERS = ("fcompi", "fcomip", "fucomi", "fucompi", "fucomip", "fcomi", "s
 # AH; popf): a function with one hands no flags across a call.
 INEXACT_FLAG_WRITERS = frozenset(SSE_COMPARES + FCOMI_SETTERS + ("popf", "popfd"))
 
-_SHIFTS = ("shl", "sal", "shr", "sar", "rol", "ror", "rcl", "rcr", "shld", "shrd")
+# The flag writers whose every flag the lift models exactly (with _cf; the
+# 8/16-bit forms included). Anything else -- neg's OF, a shift by a count that
+# may be 0, a rotate that keeps _cf stale, mul, bt, clc, the SSE and x87
+# compares, sahf, popf -- may leave a flag the lift has wrong.
+EXACT_FLAG_WRITERS = frozenset({"cmp", "test", "add", "sub", "and", "or", "xor",
+                                "adc", "sbb", "inc", "dec"})
 
 
 def unsure_flag_writer(mnemonic, ops):
-    """Whether a flag state from this instruction may be wrong in the lift:
-    neg's OF, and a shift or rotate by a count that may be 0 (which leaves
-    the flags alone, while the lift derives them from the result)."""
-    if mnemonic == "neg":
-        return True
-    if mnemonic in _SHIFTS and len(ops) >= 2:
+    """Whether a flag writer may leave a flag the lift has wrong (see
+    EXACT_FLAG_WRITERS); a shift by a non-zero immediate is exact."""
+    if mnemonic in EXACT_FLAG_WRITERS:
+        return False
+    if mnemonic in ("shl", "sal", "shr", "sar") and len(ops) >= 2:
         count = ops[-1]
         return getattr(count, "type", None) != "imm" or not (count.imm & 31)
-    return False
+    return True
 
 
 def _lahf_value(flag_setter, flag_ops):
@@ -1548,10 +1552,10 @@ class Lifter:
         self.export_marker_miss = False
         # Calls after which the callee's flags are loaded (the plan's).
         self.flag_import_sites = set()
-        # The function being lifted has an INEXACT_FLAG_WRITERS instruction;
-        # flags_unsure: one unsure_flag_writer says yes to.
+        # The function being lifted has a flag writer unsure_flag_writer
+        # names: it hands no flags to an entry, loads no hand-back and takes
+        # no flags on entry.
         self.flags_inexact = False
-        self.flags_unsure = False
         self.label_db = label_db or {}
         self.abi_db = abi_db or {}
         self.xbe_data = xbe_data
@@ -4126,14 +4130,10 @@ def _call_flag_export(lifter, insn, setter, ops, bits, what, sp,
     the translator's warning.
     """
     exprs = flag_bit_exprs(setter, ops) if setter else {}
-    base = next((k for k, m in MIXED_WIDTH_SETTERS.items() if m == setter),
-                setter)
-    if (lifter.flags_inexact
-            or (slot == "g_call_in_sp"
-                and (unsure_flag_writer(base, ops or ())
-                     or (setter == EFLAGS_STATE and lifter.flags_unsure)))):
-        # Flags this function may not model exactly: none. (A ret's hand-back
-        # is certified: its last writer on every path is an exact one.)
+    if slot == "g_call_in_sp" and lifter.flags_inexact:
+        # A function with a flag writer the lift may have wrong hands none to
+        # an entry. (A ret's hand-back is certified instead: the last writer
+        # on every path to it is an exact one.)
         exprs = {}
     # A carry this function does not track (code the plan did not see, such
     # as a recovered switch arm) is no source either.
@@ -4163,7 +4163,8 @@ def _call_flag_handoff(lifter, curr, setter, ops):
             target = curr.jump_target
     # No hand-back left from earlier code may answer this call's.
     clear = ("g_call_sp = 0;" if curr.is_call
-             and curr.address in lifter.flag_import_sites else None)
+             and (lifter.func_start, curr.address) in lifter.flag_import_sites
+             else None)
     if target in lifter.flag_in:
         stmt = _call_flag_export(
             lifter, curr, setter, ops, lifter.flag_in[target],
@@ -4423,7 +4424,14 @@ def lift_basic_block(lifter, bb, flag_state=None, edge_bits=None):
 
         # Track flag-setting instructions
         if (curr.is_call and curr.call_target in lifter.flag_exporters
-                and curr.address in lifter.flag_import_sites):
+                and (lifter.func_start, curr.address) in lifter.flag_import_sites
+                and lifter.flags_inexact):
+            lifter.handoff_misses.append(
+                (curr.address, "a hand-back this function does not load (it"
+                               " has flags the lift does not model exactly)"))
+        if (curr.is_call and curr.call_target in lifter.flag_exporters
+                and (lifter.func_start, curr.address) in lifter.flag_import_sites
+                and not lifter.flags_inexact):
             # A callee that sets all its flags itself on every path to its
             # rets hands them back (CoS 0x12709F reads the ZF `call
             # 0x129235` returns); after it they are all the callee's.

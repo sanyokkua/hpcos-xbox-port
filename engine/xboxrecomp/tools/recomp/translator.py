@@ -179,6 +179,22 @@ _FULL_SETTERS = frozenset({
     "cmp", "test", "add", "sub", "and", "or", "xor", "adc", "sbb"})
 
 
+def _has_unsure_flag_writer(instructions):
+    """Whether a body writes flags by an instruction the lift may model
+    wrong (unsure_flag_writer): such a body hands no flags to an entry, loads
+    no hand-back and takes no flags on entry."""
+    for i in instructions:
+        m = i.mnemonic
+        if (_keeps_flags(m) or i.is_cond_jump or i.is_call or i.is_ret
+                or m.startswith(("set", "cmov", "j", "loop", "rep movs",
+                                 "rep stos", "rep lods"))
+                or m in ("int3", "int", "ud2", "hlt", "lahf", "nop")):
+            continue
+        if unsure_flag_writer(m, list(i.operands)):
+            return True
+    return False
+
+
 def _sets_all_flags_at_every_ret(instructions):
     """Whether every path from the entry to each ret of the body sets all of
     ZCSOP itself, last, by one of _FULL_SETTERS: its flags at a ret are then
@@ -1998,8 +2014,7 @@ class FunctionTranslator:
                               or insns[-1].mnemonic in ("int3", "ud2", "hlt")):
                 sites.add(insns[-1].end_address)
                 falls_into[start] = insns[-1].end_address
-        def inexact(insns):
-            return any(i.mnemonic in INEXACT_FLAG_WRITERS for i in insns)
+        inexact = _has_unsure_flag_writer
 
         # An entry with flags the lifter does not model exactly takes none
         # (its fallback stays, with a warning).
@@ -2053,7 +2068,7 @@ class FunctionTranslator:
                     # (also where the code after the call only may read them),
                     # loaded at this call.
                     exporters[callee] = "ZCSOP"
-                    import_sites.add(insn.address)
+                    import_sites.add((start, insn.address))
                     continue
                 if not reads:
                     continue        # nothing is known to read them: as before
@@ -2071,7 +2086,7 @@ class FunctionTranslator:
         cf_users = set(flag_in) | set(exporters)
         cf_users |= {s for s, t in falls_into.items() if t in flag_in}
         for start, insns in bodies.items():
-            if any(i.address in import_sites
+            if any((start, i.address) in import_sites
                    or (i.call_target if i.is_call else leaves(start, i)) in flag_in
                    for i in insns):
                 cf_users.add(start)
@@ -2835,10 +2850,7 @@ class FunctionTranslator:
                 print("  " + msg, file=sys.stderr)
         self.lifter.uses_eflag_vars = False
         instructions, blocks = self.decode_function(start, end)
-        self.lifter.flags_inexact = any(i.mnemonic in INEXACT_FLAG_WRITERS
-                                        for i in instructions)
-        self.lifter.flags_unsure = any(
-            unsure_flag_writer(i.mnemonic, list(i.operands)) for i in instructions)
+        self.lifter.flags_inexact = _has_unsure_flag_writer(instructions)
         if not blocks:
             return None
 
@@ -3254,7 +3266,8 @@ class FunctionTranslator:
         }
 
         # An entry that reads its caller's flags loads them (_plan_call_flags).
-        entry_bits = self.lifter.flag_in.get(start)
+        entry_bits = (None if self.lifter.flags_inexact
+                      else self.lifter.flag_in.get(start))
         entry_state = (EFLAGS_STATE, tuple(entry_bits)) if entry_bits else None
 
         def settle(markers):

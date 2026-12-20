@@ -611,3 +611,38 @@ def test_an_entry_with_inexact_flags_takes_none():
     t, bodies = _lift({0: a, 0x40: bytes.fromhex("7203" "0f2ec1" "c3" "b801000000" "c3")})
     assert "g_call_in_sp" not in bodies[BASE], bodies[BASE]
     assert any("no code in the lift hands over" in w for w in t.flag_join_warnings), t.flag_join_warnings
+
+
+def test_unsure_writers_anywhere_block_entry_hand_overs():
+    # A join after a zero-count shift; ror's stale carry: nothing to E (warned)
+    e = BASE + 0x40
+    entry = bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3")
+    # A: test edx,edx; je L; cmp eax,1; shl eax,cl; jmp M; L: xor eax,eax; M: call E; ret
+    a = bytes.fromhex("85d2" "7407" "83f801" "d3e0" "eb02" "31c0")
+    a += _rel(0xE8, BASE + len(a), e) + b"\xc3"
+    for body in (a, bytes.fromhex("83f801" "d1cb" "42") + _rel(0xE8, BASE + 6, e) + b"\xc3"):
+        t, bodies = _lift({0: body, 0x40: entry})
+        assert "g_call_in_sp = esp" not in bodies[BASE], bodies[BASE]
+        assert any("no source for" in w for w in t.flag_join_warnings), t.flag_join_warnings
+
+
+def test_ror_in_the_caller_blocks_the_hand_back():
+    # A: cmp eax,1; call F; jb t; ror ebx,1; adc eax,0 ... | F: test eax,eax; ret
+    f = BASE + 0x40
+    a = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, f) + bytes.fromhex(
+        "7206" "d1cb" "83d000" "c3" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("85c0c3")})
+    assert "g_call_zf" not in bodies[BASE], bodies[BASE]
+    assert any("does not model" in w for w in t.flag_join_warnings), t.flag_join_warnings
+
+
+def test_an_overlapping_body_does_not_approve_a_load_for_another():
+    # A: cmp eax,1; call F; ucomiss xmm0,xmm1; adc eax,0; ret, and a body B at
+    # A's call (call F, running off its end into A's code): B loads F's flags,
+    # A, with flags the lift does not model exactly, does not.
+    f = BASE + 0x40
+    call = _rel(0xE8, BASE + 3, f)
+    a = bytes.fromhex("83f801") + call + bytes.fromhex("0f2ec1" "83d000" "c3")
+    t, bodies = _lift({0: a, 3: call, 0x40: bytes.fromhex("85c0c3")})
+    assert "g_call_zf" in bodies[BASE + 3], bodies[BASE + 3]
+    assert "g_call_zf" not in bodies[BASE], bodies[BASE]
