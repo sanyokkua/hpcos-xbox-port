@@ -70,3 +70,22 @@ level, camera mode, the engine's random pair, the C runtime's random state, Harr
 
 Earlier on the step-lock branch: 3 replays, a 700 ms stall at step 6000, and Resolution Scale 1x and 4x, each identical
 to the end.
+
+## 5. Benchmark ladder (2026-12-20, M1 Pro, build 8d28fb7)
+
+The 14,227-step Burrow recording (rec3) replayed at each Resolution Scale, one run each, no other game running;
+`RECOMP_FPS_LOG=1` ([perf] lines every 10 s) and the renderer's [gpu] lines. Every run replayed IDENTICAL.
+
+| Scale | fps median (10 s windows) | frame ms p99 median | GPU ms avg (median of windows) / max | GPU MB peak |
+|---|---|---|---|---|
+| 1x | 60.0 | 17.79 | 2.8 / 3.7 | 293 |
+| 2x | 59.9 | 17.81 | 3.5 / 5.4 | 322 |
+| 3x | 59.9 | 17.77 | 5.4 / 8.9 | 368 |
+| 4x | 59.9 | 17.77 | 7.6 / 12.7 | 432 |
+| 6x | 59.9 | 17.77 | 9.8 / 19.3 | 618 |
+| 8x | 60.0 | 17.75 | 12.1 / 23.9 | 873 |
+
+The lowest window at every scale (about 41.5 fps) is the same level load; stutters (flip over 33.4 ms) 12-17 per run
+at every scale, all at loads and cut changes. The process's resident memory stayed about 257 MB (ps; it does not count
+the GPU's buffers). Not measured: a slower Mac, the busiest later levels.
+

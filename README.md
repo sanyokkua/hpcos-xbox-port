@@ -37,7 +37,11 @@ How it was made, step by step: [docs/PORTING.md](docs/PORTING.md). Changes per v
 - Apple's Command Line Tools (the installer checks and tells you how to get them). Xcode is not needed.
 - Your own disc image (ISO) of the **USA Xbox release** of *Harry Potter and the Chamber of Secrets*.
 
-Measured requirements: to be measured before release
+Measured on an M1 Pro (2026-12-20, the Burrow, a recorded 4-minute session replayed at each Resolution Scale): the
+game holds its 60 fps at every scale up to 8x. The graphics card work per frame grows from about 3 ms at 1x to 12 ms
+at 8x (24 ms at the busiest moment); graphics memory from about 290 MB at 1x to 430 MB at 4x and 870 MB at 8x, plus
+about 260 MB for the game itself. A slower Mac: start at 2x-3x. Disk space for the installed game is measured at the
+release.
 
 ## Install and play
 
