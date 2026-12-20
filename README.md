@@ -3,8 +3,8 @@
 *Harry Potter and the Chamber of Secrets* (Eurocom / Electronic Arts, 2002), the original Xbox version, running natively on Apple
 Silicon Macs.
 
-**Version 0.2.0, in progress (not released).** Experimental, worked on when time allows; **not actively supported**. You need
-your own disc image; this repository holds no game code or data. The last release is 0.1.4.
+**Version 0.2.0.** Experimental, worked on when time allows; **not actively supported**. You need your own disc image;
+this repository holds no game code or data.
 
 ## What it is
 
@@ -22,10 +22,8 @@ has the things that make it play well on a Mac:
 - **Tweaks:** skip the logo movies, and skip cutscenes.
 - **An installer app** that checks your disc, builds the game, and can stop, rebuild or remove it.
 
-**Status (2026-12-20):** the 0.2.0 build is in progress. Only scripted runs in the Burrow have been done on it so far (boot,
-logos, intro movie, New Game, the Burrow's opening cutscenes and free play, saves); the owner's play test is pending. Version
-0.1.4 was played from the logos through the Burrow, Knockturn Alley, Diagon Alley, the Whomping Willow and the first school day.
-The rest of the school year has not been played on the Mac.
+**Status (2026-12-20):** played on 0.2.0 from the logos through the Burrow, Diagon Alley and its shops, the flying car and
+the forest, to Hogwarts and the first flying lesson, with saves. The rest of the school year has not been played on the Mac.
 
 - Apple Silicon and **macOS 15 or newer** only, and only the **Xbox USA disc** (the PAL edition is not supported).
 

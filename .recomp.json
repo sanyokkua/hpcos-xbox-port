@@ -31,5 +31,5 @@
       "url": "https://github.com/sp00nznet/xboxrecomp"
     }
   ],
-  "notes": "0.2.0 in progress (not released). macOS on Apple Silicon, USA disc only; built on the player's Mac from their own disc image. Moved to the porting kit: new installer (upgrades 0.1.x installs), settings menu with the game's own pause, Picture 4:3 / 16:9 / Screen (Hor+, game logic unchanged), Skip Logo Movies and Skip Cutscenes (both off by default), step lock at the Xbox's 59.94 Hz with seeded replays identical at every setting. 0.1.4 was played from the Burrow to Hogwarts' first day; 0.2.0 awaits the owner's play test. GPL-3.0-or-later (docs/PORTING.md)."
+  "notes": "0.2.0. macOS on Apple Silicon, USA disc only; built on the player's Mac from their own disc image. Moved to the porting kit: new installer (upgrades 0.1.x installs), settings menu with the game's own pause, Picture 4:3 / 16:9 / Screen (Hor+, game logic unchanged), Skip Logo Movies and Skip Cutscenes (both off by default), step lock at the Xbox's 59.94 Hz with seeded replays identical at every setting. 0.2.0 was played by the owner from the Burrow to the flying lesson. GPL-3.0-or-later (docs/PORTING.md)."
 }

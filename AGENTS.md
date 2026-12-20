@@ -10,7 +10,7 @@ fix, evidence for every step) and the porting kit (https://github.com/sanyokkua/
 This is **not** HP1's engine (HP1 Xbox is Warthog, XDK 5659). Only the platform stack is shared with
 [hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port); every game hook here was found on this disc.
 
-## Status (2026-12-20: 0.2.0 migration to the kit in progress, not released; 0.1.4 is the last release)
+## Status (2026-12-20: 0.2.0 released)
 
 | Area | State |
 |---|---|

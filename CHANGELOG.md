@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (not released)
+## 0.2.0 (2026-12-20)
 
 - Owner play test (2026-12-20): 52 minutes from the Burrow to the flying lesson; new screenshots from it.
 
