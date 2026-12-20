@@ -1,0 +1,49 @@
+# Settings audit (Harry Potter and the Chamber of Secrets, Xbox, Mac port)
+
+One line per row of the settings menu (`games/hpcos/options.cpp`; the kit's core adds Controls, the folders, About
+and Reset). The rule: a setting may only make the game better, never worse; what cannot be proven is off by default
+or not offered; the original stays; choices rise from left to right, the original or off first (`game_table_test`).
+Status words: `proven`, `partly` (what is missing is named). Audit of 2026-12-20 on an Apple M1 Pro (3456×2234
+panel), macOS 27, branch `migrate/view`.
+
+## 1. Method
+
+- Throwaway HOME and an APFS clone of the game files for every run; `RECOMP_NO_DIALOG=1`; a smoke timer ends the run.
+- **Replay** (`tools/record_play.sh`, PORTING 3m / 3n): seed 1234, one recording from New Game (the Burrow's two
+  opening cutscenes and 4,500 steps of scripted walking, 12,000 world steps), replayed with one row changed and the
+  step logs compared.
+- **Live:** `HPCOS_OVERLAY_SCRIPT` opens the menu in play, changes a row, closes it; Start resumes the game's pause;
+  `HPCOS_OVERLAY_SHOT` takes the presented picture. Each change logs `[overlay] <row> = <value>` and the renderer or
+  host its own line.
+
+## 2. The rows
+
+| Row (key) | Choices, default | Code | Proof | Status |
+|---|---|---|---|---|
+| Display mode (`RECOMP_FULLSCREEN`) | Window, **Full Screen** | host | the shared host row; audit runs are in a window | partly: no live switch here |
+| Resolution Scale (`HPCOS_SCALE`) | 1x … 8x (with 1.5x, 2.5x), **2x** | renderer; help from the measured base | base `[GPU] surface … clip 640x480` (640×480 a step); live 2x → 1.5x → 1x: `[overlay] Resolution Scale = 1x  640×480`, `[MTL] rendering at 1x`, the help names "1x = 640×480 (SD). Best for this display (3456×2234 pixels): 5x"; back to 2x logged | proven |
+| Picture (`RECOMP_SCREEN`) | 4:3, 16:9, **Screen** | Hor+ in `view.c`, 2D by wideview | replay identical at 4:3, 16:9, 16:10 and Screen (12,000 steps); live Screen → 16:9 → 4:3 → 16:9 → Screen (`[apple] picture fit: 1.778`, `4:3: 1.333`, `screen: 1.547`), the play shots after each change show the wider view, HUD at the edges, round icons; movies with bars; PORTING 3n | proven (the Burrow) |
+| Show FPS, FPS Corner, FPS Size | Off / Top left / Medium | renderer counter | shared rows, unchanged | as in the kit |
+| Anti-Aliasing (`HPCOS_FXAA`) | Off, **On** | post pass | unchanged from 0.1.x | as before |
+| Anisotropic Filtering (`HPCOS_ANISO`) | Off … **16x** | renderer samplers | unchanged from 0.1.x | as before |
+| Gamma (`RECOMP_GAMMA`) | **Original**, Modern, Warm | post pass after the game's ramp | the game loads an identity DAC ramp once (`[xdk] DAC palette: r 0/128/255`); live Modern: `[post] gamma modern`, mean luma of the same play view 67.8 → 77.5; back to Original logged | proven |
+| Effects (`RECOMP_EFFECTS`) | **Off**, Bloom | post pass, the renderer's scene votes | live Bloom: `[post] … bloom 0.35`, mean luma 67.8 → 69.7 (glow round the bright totem and sky); `[post] scene effects ran in 600 of the last 600 frames` in play | proven: subtle |
+| Ambient occlusion | not offered | | banding risk (kit pitfalls), no proof here | not offered |
+| Master Volume (`RECOMP_VOLUME`) | 0 … **100 %** | APU output | live 100 → 90 %: `[overlay] Master Volume = 90%` | partly: no level measurement in this game |
+| Vibration (`RECOMP_VIBRATION`) | Off, **On** | `xbox_pad.cpp` | row present (shot); `RECOMP_RUMBLE_TRACE=1` saw no rumble report in the scripted runs | partly: needs the owner's pad and a rumbling scene |
+| Keyboard as Controller (`RECOMP_KEYBOARD`) | Off, **Without a controller**, Always | kit input | row present (shot) | partly: keys need a person |
+| Skip Logo Movies (`HPCOS_SKIP_LOGOS`, Tweaks) | **Off**, On | `game.c` | every audit run used it | proven (0.1.x) |
+
+Built-in rows seen in shots: Controls (the Xbox pad diagram with White (LB) / Black (RB), the key table, "Test
+controller and keys", Vibration, Keyboard as Controller, "Keyboard keys: Reset to default"), Other (Game files, Saves,
+Logs, the game's name and version, All settings: Reset to default), Exit Game and Close Menu. White, Black, L, R and
+Back still read "Not checked yet" in the table.
+
+Rows the game does not get: **Detail Distance** (no LOD table), **LFE** (section 3), **Frame rate** (the game already
+presents every vblank), **Square Pixels** (stays on, no row).
+
+## 3. Sound routing
+
+`RECOMP_APU_BIN_STATS=1` over the logos, the intro, the opening cutscenes and play: busy bins 0 and 1 (front), 2
+(centre, down to -27 dBFS), 4 and 5 (surround); bin 3 (LFE) never. The shared stereo mix folds the centre (-3 dB) and
+the surrounds into left and right and drops only the LFE, so nothing is lost and no LFE row is offered.

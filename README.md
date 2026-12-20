@@ -38,7 +38,8 @@ arrival at Hogwarts into the first school day, at 60 fps at 3x on an M1 Pro, wit
 - It is an experiment, worked on when time allows; it is **not actively supported**.
 - The rest of the school year has not been played on the Mac yet. If something breaks, the log (Settings > Advanced > Logs)
   says where; please attach it to an issue.
-- **4:3 only** (no widescreen).
+- Widescreen: Picture **Screen** (the default) and **16:9** show more of the world at the sides (Hor+), with the HUD at
+  the screen's edges and menus, subtitles and movies in their 4:3 shape; **4:3** is the Xbox's picture.
 - Apple Silicon and **macOS 15 or newer** only, and only the **Xbox USA disc** (the PAL edition is not supported).
 
 How it was made, step by step: [docs/PORTING.md](docs/PORTING.md). Changes per version: [CHANGELOG.md](CHANGELOG.md).
@@ -103,7 +104,7 @@ and, after a change, whether it was applied at once or needs a restart. At the b
 |---|---|---|---|
 | Display | Display | Window, Full Screen (default) | at once (F11 also switches it, for this run) |
 | | Resolution Scale | 1x (640 x 480), 1.5x, 2x, 3x (default), 4x | at once |
-| | Picture | Fit (4:3, bars at the sides, default), Fill (stretched over the window) | after a restart |
+| | Picture | 4:3, 16:9, Screen (default: your display's shape, up to 16:9) | at once |
 | Graphics | Anti-Aliasing | On (FXAA, default), Off | at once |
 | | Anisotropic Filtering | Off-16x (16x default) | at once |
 | | Effects | Bloom (default), Bloom + Ambient Occlusion, Off | at once |

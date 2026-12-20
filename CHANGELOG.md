@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 (not released)
+
+- Widescreen: Picture 16:9 and Screen (the new default) show more of the world at the sides, at the game's own height;
+  the HUD moves to the screen's edges, menus, the pause, subtitles and movies keep their 4:3 shape. Checked to play
+  exactly as at 4:3. 4:3 is still there.
+- Opening the settings menu in play pauses the game with its own pause menu (not in cutscenes).
+- Resolution Scale shows the size each step draws (from the game's 640×480).
+
 ## 0.1.4 (2026-11-29)
 
 - Fixed a skipped cutscene's speech playing on after the skip.
