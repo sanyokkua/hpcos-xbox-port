@@ -548,6 +548,65 @@ right after it. A 4.5x pass rate was measured before the APU wait (276/s).
 **Not proven:** a choice prompt in a cut, a cut that ends in a level change, the pause in a cut (unit tests only);
 other levels than the Burrow; owner play.
 
+## 3p. Flag reads with no source (2026-12-20)
+
+The audit (section 6) found 148 `_flags` conditions in the lift; 8 are REPE/REPNE compares (`_flags` is assigned
+there). The other 140 read a variable nothing assigns, so the branch never went. Classified by the lifter itself
+(a probe of `_warn_flag_misses` with the block's preds, dead and entry status):
+
+| Class | Count | What | Fix |
+|---|---|---|---|
+| Dead code | 131 | Bodies that run past their last `ret` into another function's code (e.g. eleven copies of 0x7DA02 in bodies ending at 0x7E000, 0x61AF4 in `sub_000619B0`); nothing enters it from that entry, and the owner's body lifts it right | Blocks no path enters are not lifted (a comment marks the range) |
+| False alias entries | 6 | `sub_00020020`, `00040358`, `00040400`, `00040A60`, `00040A6C`, `00080072`: aliases inside a flag test. 0x80072 decodes inside `mov esi, [esp+8]`; 0x40400 is a bit mask (`test reg, 0x40400`, `push 0x40400` to 0x39C10); the other four are D3D push-buffer words or arguments (`mov ecx, 0x40358` and `mov [eax], 0x40A60`/`0x40A6C` into the command buffer written by 0x130720 and 0x133D8D; `mov ecx, 0x20020` as an argument to 0x13DEA0). None is called or jumped through | disasm: a read decoded inside another instruction, or named only by an arithmetic/test immediate, makes no alias. A seed, a data word or a `mov`/`push` immediate keeps it (it may be a pointer): 0x80072 goes, the other five stay, with 18 more named by data words (0x18001, 0x20005, 0xC0001, ...: small numbers in data tables). Each kept one gets a lift-time WARNING and logs `flag read on entry` if it ever runs |
+| Real entries reading the caller's flags | 2 | CRT asin/acos `0x12767C`/`0x128268`: `call 0x129278; call 0x127699`, and 0x127699 opens with `push edx; wait; fnstcw; je` on the ZF (NaN or infinity) that 0x129278 returned | Flags handed across a call (below) |
+| A setter that could not answer | 1 | XAPI timer `0x12E7A5`: `sub; sbb; js; jg` (0x12E936); the lifter had no OF for `sbb` | `adc`/`sbb` compute OF |
+
+A third, silent shape came up with the CRT: `call 0x129235; je` in pow-like `0x127070` (0x12709F) read the caller's own
+compare from before the call (the lifter kept flags across calls), never taken.
+
+**Flags across a call:** the translator plans, over all bodies, which entries read flags before setting them (and are
+called, jumped, branched or fallen into) and which calls' flags the code after them reads (every read on every path
+while the flag is still live: `inc` keeps CF, `lahf` reads four; a leading `adc`/`sbb` reads the carry), or may read
+(the path leaves the body, runs off its end or meets an instruction not known to keep the flags). A callee hands its
+flags back only when every path from its entry to each `ret` sets all of them itself, last, by `cmp`, `test`, `and`,
+`or`, `xor`, or a 32-bit `add`, `sub`, `adc` or `sbb` (these two only after a certain CF; not `neg`, whose OF, and
+not the SSE compares, whose CF and double lane, are not exact in the lifter), with no call and without leaving its body, following paths over `int3`/`int`/`ud2`/`hlt` (the lift may step over
+them), and is not replaced or wrapped (9 functions in CoS, among them the CRT helpers 0x129235 and 0x129278); it
+then writes all five into per-thread `g_call_zf`..`g_call_pf` at each `ret` with `g_call_sp`, the stack pointer its
+caller will have, and the 16 calls whose code reads or may read them load them (plus 2 entry hand-overs) (each clears `g_call_sp` first). A caller with its own flags writes them before calling, jumping or branching
+to a flag-reading entry, with `g_call_in_sp` (a branch not taken clears it). A reader takes them only when the slot
+holds its own `esp`; otherwise it reads 0 and logs `flags read, none handed over` (none in the smoke run, where these
+hand-overs run 16 times). Any other callee whose flags are read (a flag-preserving body, `inc`, a shift, a tail jump,
+an import, a replaced or indirect call) keeps the caller's flags across the call, as before, with a lift-time
+`WARNING flag join` (none in CoS or HP1); so does every `_flags` fallback left. Every function in a hand-over computes
+`_cf`; an export that would need a carry the function does not track writes nothing and warns, and so does any
+hand-over to or from a function with a flag writer the lifter may model wrong: only a body whose every flag writer is
+`cmp`, `test`, `add`, `sub`, `and`, `or`, `xor`, `adc`, `sbb`, `inc`, `dec` or a shift by a non-zero immediate hands
+flags to an entry, loads a hand-back or takes flags on entry (so not after `neg`'s OF, a shift by a count that may be
+0, a rotate's stale carry, the SSE and x87 compares, `sahf` or `popf`); those sites keep the old lift's flags.
+
+**Result:** 23 never-set conditions left, all in the kept alias entries above (each warned; none logged
+`flag read on entry` in the smoke run); 3 more are real REPE/REPNE ones. Against the lift before this work 1,215
+bodies changed: 892 lose dead blocks, 173 compute OF in `adc`/`sbb` or the 8/16-bit `add`/`sub`/`adc`/`sbb` carry at
+the operand width, 113 both, 27 hand flags across a call, 4 get the 16-bit `adc` fix, 6 aliases only log an entry read; 1 alias body gone
+(0x80072), 17 added (the data-word aliases). The lift is 52 MB instead of 65. `stubcheck` 3 stubs, 0 real code;
+`switchaudit` loses only dispatchers in dead code (495 -> 371 switches; the 2 short ones outside alias copies were
+dead copies). Lifter tests: the 11 known failures, nothing new; ctest 28/28; smoke OK (the Burrow intro at 50 and
+60 s); the 14,227-step Burrow replay is IDENTICAL. HP1 (same lifter): 215 -> 206 `_flags` conditions: 199 in D3DX
+data decoded as code (`sub_001F20D0`), 1 REPE, 6 in kept alias entries named by data words (0x20010..0x200BE,
+0x41E54), each warned.
+
+**Open (last review, 2026-12-20):** an entry hand-over after `inc`/`dec` in the caller can export a carry the caller's
+own function never set (its `_cf` local is 0; the hardware CF came from further up); an entry that runs `lahf` gets no
+AF; an allowed shift by an immediate wider than the operand (`shl ax,17`) emits a negative C shift that does not
+compile. None occurs in CoS (0 compile errors; its 2 entry hand-overs come from `cmp`).
+
+**Not proven:** the fixed CRT branches only matter for NaN or infinite arguments (the Burrow intro runs the changed
+CRT functions, with ordinary arguments), and the timer branch only for a due time 2^32 or more ticks away with a
+zero low half; no run reached one. The plan reads the bodies linearly; a read after a call in code only the
+translator's recovered control flow reaches keeps the caller's flags without a warning (the lift before did the same
+everywhere). `longjmp` or SEH between a hand-over and its read is not modelled.
+
 ## 4. Port features (0.2.0)
 
 - **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.
@@ -635,7 +694,8 @@ Room. No level of its own for the cellar was found in the table (it is likely a 
 A Claude and a Codex reviewer read the tree and a 60-minute log separately; their lists were merged:
 - **Lifter:** conditions on a flag nothing sets (`if (_flags`) were left in the lifted C without a warning: about 145
   sites. Most are in alias copies that nothing enters; live ones include the C runtime's asin/acos (a branch on a flag
-  set inside the called function) and a timer routine. Being fixed in the lifter (section 3p when done).
+  set inside the called function) and a timer routine. Fixed in the lifter (section 3p): none left in live code; 23
+  in alias entries kept for a possible pointer, each warned and logged if one ever runs.
 - **`HPCOS_KEEP_SLOT`** (on by default since 0.1.x): it restores the save slot the game's own init clears in play. It
   answered an owner report (saving off after the Burrow's End Day) but was never confirmed at a scroll; it is re-tested
   after the lifter fix.
