@@ -682,10 +682,9 @@ Room. No level of its own for the cellar was found in the table (it is likely a 
 
 ## Not verified, known limits
 
-- **Played on the 0.2.0 build:** only the Burrow in scripted runs so far; the rest waits for the owner's play test.
-- **Owner checks still needed:** the Leaky Cauldron cellar door after a bean pick-up (the 0.1.x freeze; its cause is
-  lifted as real code now), saving with a scroll after the Burrow's End Day (section 6), vibration,
-  White / Black / L / R / Back in the controls table.
+- **Played on the 0.2.0 build:** the owner's 52-minute session (section 7) up to the flying lesson; later chapters not
+  yet. The Leaky Cauldron was passed without a freeze; whether the bean pick-up at its cellar door was in the route is not
+  checked frame by frame.
 - **Sound effects:** the APU's DSP runs no effect programs (no reverb); engine-wide.
 - **PAL disc:** not supported.
 
@@ -708,6 +707,28 @@ A Claude and a Codex reviewer read the tree and a 60-minute log separately; thei
   measured on the Burrow route, all at values that need nothing.
 - Kernel shortcuts the game calls (a file-system control stub, `NtClose` always succeeding, timer rounding): low;
   recorded.
+
+## 7. Owner play test (2026-12-20)
+
+Build `ee2a56c`, recorded with `tools/record_play.sh hpcos` (seed 1234), 52 minutes, 221,794 world-step lines. Settings
+changed in the menu: Resolution Scale 5x-6x (1x-6x tried in play), Picture Screen, Show FPS, Gamma Modern, Effects Bloom,
+Skip Logo Movies, Skip Cutscenes, Vibration. Levels in order (the step log's level word): 51 front end, 0 the Burrow,
+4/5/9/8/10/11/7 Diagon Alley and its shops, 12/13/14 the car and the forest, 26-30 Hogwarts up to the Gryffindor common
+room and the flying lesson. The owner's verdict: stable picture, no glitches, sound, pad, vibration and scripts work.
+
+Found:
+- **Slow motion** at video 21:41-22:31 and 28:51-30:02. The step log's host times put them in Gambol & Japes (level 10:
+  25-50 steps/s, in bursts) and Mulpeppers (level 7: exactly 30 steps/s for 11 s and 30 s, Harry standing still in one
+  of them, the settings menu open in the other, at Resolution Scale 1x as well). The world is frame-locked (3m), so a
+  late pass is slow motion, as on the Xbox. Reproduced by `HPCOS_WARP=7:0` at 1x: 30.0 fps, GPU 8-18 ms per frame for
+  603 draws in 3 passes, no staging flushes. A/B: `RECOMP_MTL_WDEPTH=0` gives GPU 3-5 ms and 58-60 fps,
+  `RECOMP_MTL_ZCLAMP_PIXEL=0` GPU ~3 ms: the fragment-depth paths cost it. Turning the W-buffer off is not a fix (it
+  fixed 0.1.x's decal z-fighting); the renderer fix is in work.
+- **2D at wide pictures:** the TO DO scroll's checkboxes left of the paper; the title menu's dark panel narrower than
+  the menu. In work.
+- **Replay** of the session differs at tick 3857 (the Burrow, after both opening cutscenes were skipped): the pair of
+  Eurocom generators differs while Harry and rand() agree. The fast-forward's passes per flip are host-timed; in work
+  (Skip Cutscenes must be deterministic before recordings made with it on can be replayed).
 
 ## Pitfalls (each cost a run)
 

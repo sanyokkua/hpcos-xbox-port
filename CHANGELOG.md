@@ -2,6 +2,8 @@
 
 ## 0.2.0 (not released)
 
+- Owner play test (2026-12-20): 52 minutes from the Burrow to the flying lesson; new screenshots from it.
+
 - New installer (the one shared by the Sorcerer's Stone and FlatOut ports): drop or pick the disc image, see each step,
   Stop, Rebuild and Remove. Installed 0.1.x? Open it and choose **Rebuild**: your saves move to the new saves folder,
   and only the settings you changed are kept (the old file stays as `settings-0.1.ini`).

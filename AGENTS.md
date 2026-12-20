@@ -19,8 +19,8 @@ This is **not** HP1's engine (HP1 Xbox is Warthog, XDK 5659). Only the platform 
 | Game speed | step lock at 59.94 Hz on by default; a 14,227-step seeded recording replays identically (3 runs, a stall, 1x and 4x) |
 | Installer, DMG | kit SwiftUI installer; headless install / Stop / Remove and the upgrade from a 0.1.3 folder (saves moved, changed settings kept) checked |
 | Tweaks | Skip Logo Movies done; Skip Cutscenes rewritten: off by default, identical to no skip (step log), about 4x |
-| Picture, pause, rows | in progress |
-| Owner play test | not yet |
+| Picture, pause, rows | done: Hor+ (Screen default), the game's pause from the menu, Exit Game, all rows; 2D fixes at wide pictures in work |
+| Owner play test | 2026-12-20, 52 min up to the flying lesson, 9/10: slow motion in two shops (W-buffer GPU cost, in work), two 2D spots, Skip Cutscenes not replay-deterministic (in work); PORTING section 7 |
 
 ## Layout
 

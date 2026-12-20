@@ -147,17 +147,17 @@ To remove the game, open the installer and choose **Remove**.
 
 ## Known issues and limits
 
-- **Little played on 0.2.0.** Only the Burrow in scripted runs so far. The rest of the game waits for the owner's play test.
-- **To check at play:** the Leaky Cauldron cellar door after picking up a bean (0.1.x froze there; the cause is fixed in the
-  new build but not seen at play yet), saving with a scroll after the Burrow's End Day (a fix is in, never confirmed at a
-  scroll), vibration, and what White, Black, the triggers and Back do.
-- **Wide views (16:9, Screen)** were proven in the Burrow only. On the front end's legal screen two faint 1-pixel lines can show
-  at the top at Screen. Movies keep their 4:3 shape with bars.
-- **Skip Cutscenes** was proven on the Burrow's opening cutscenes. A cutscene with a choice prompt, or one that changes the
-  level, was not seen.
+- **Played on 0.2.0 by the owner for 52 minutes (2026-12-20):** the Burrow, Diagon Alley and its shops (Borgin & Burkes,
+  Flourish & Blotts, the Leaky Cauldron, Gambol & Japes, Mulpeppers), the flying car and the forest, Hogwarts up to the
+  Gryffindor common room and the flying lesson. Picture, sound, pad, vibration and saving at a scroll worked; no freeze in
+  the Leaky Cauldron (0.1.x froze at its cellar door). Later chapters were not played yet.
+- **Slow motion in two shops** (Mulpeppers' Apothecary at exactly half speed, Gambol & Japes now and then), at every
+  Resolution Scale. The cause is found: the renderer's W-buffer depth path costs too much GPU time there. A fix is in work.
+- **Two 2D spots at wide pictures** (16:9, Screen): the TO DO list's checkboxes sit left of the paper, and the title menu's
+  dark panel does not cover the whole menu. Being fixed; 4:3 is right.
+- **Skip Cutscenes** fast-forwards differently from run to run (the picture and the game are fine; a recording made with it on
+  replays only up to the first skipped cutscene). Being fixed.
 - **No reverb.** The stand-in for the Xbox's sound chip runs no effect programs; this affects every port on this engine.
-- **Some lifted code may be wrong in rare places.** An audit found about 145 places where the translated code branches on a
-  flag nothing sets; most are in copies nothing enters, a few are live and are being fixed.
 - **Only the USA Xbox disc.** The PAL edition is not supported.
 
 If something breaks, the log (Other > Logs) says where; please attach it to an issue.
