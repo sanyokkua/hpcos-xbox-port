@@ -565,28 +565,41 @@ A third, silent shape came up with the CRT: `call 0x129235; je` in pow-like `0x1
 compare from before the call (the lifter kept flags across calls), never taken.
 
 **Flags across a call:** the translator plans, over all bodies, which entries read flags before setting them (and are
-called, jumped, branched or fallen into) and which callees' flags their caller reads after the call (every read on
-every path up to the next setter, across everything the lifter keeps flags across; a leading `adc`/`sbb` reads the
-carry). A callee hands its flags back only when every path from its entry to each `ret` sets all of them itself, last,
-by `cmp`, `test`, `add`, `sub`, `and`, `or`, `xor`, `neg`, `adc`, `sbb` or `(u)comis*`, with no call and without leaving
-its body (the CRT helpers 0x129235 and 0x129278); it then writes all five into per-thread `g_call_zf`..`g_call_pf` at
-each `ret` with `g_call_sp`, the stack pointer its caller will have, and after the call the caller's flags are the
-callee's. A caller with its own flags writes them before calling, jumping or branching to a flag-reading entry, with
-`g_call_in_sp` (a branch not taken clears it). A reader takes them only when the slot holds its own `esp`; otherwise it
-reads 0 and logs `flags read, none handed over` (none in the smoke run, where these hand-overs run 16 times). Any
-other callee whose flags are read (a flag-preserving body, `inc`, a shift, a tail jump, an import, a replaced or
-indirect call) keeps the caller's flags across the call, as before, with a lift-time `WARNING flag join` (none in
-CoS or HP1); so does every `_flags` fallback left. Every function in a hand-over computes `_cf`.
+called, jumped, branched or fallen into) and which calls' flags the code after them reads (every read on every path
+while the flag is still live: `inc` keeps CF, `lahf` reads four; a leading `adc`/`sbb` reads the carry), or may read
+(the path leaves the body, runs off its end or meets an instruction not known to keep the flags). A callee hands its
+flags back only when every path from its entry to each `ret` sets all of them itself, last, by `cmp`, `test`, `and`,
+`or`, `xor`, or a 32-bit `add`, `sub`, `adc` or `sbb` (these two only after a certain CF; not `neg`, whose OF, and
+not the SSE compares, whose CF and double lane, are not exact in the lifter), with no call and without leaving its body, following paths over `int3`/`int`/`ud2`/`hlt` (the lift may step over
+them), and is not replaced or wrapped (9 functions in CoS, among them the CRT helpers 0x129235 and 0x129278); it
+then writes all five into per-thread `g_call_zf`..`g_call_pf` at each `ret` with `g_call_sp`, the stack pointer its
+caller will have, and the 16 calls whose code reads or may read them load them (plus 2 entry hand-overs) (each clears `g_call_sp` first). A caller with its own flags writes them before calling, jumping or branching
+to a flag-reading entry, with `g_call_in_sp` (a branch not taken clears it). A reader takes them only when the slot
+holds its own `esp`; otherwise it reads 0 and logs `flags read, none handed over` (none in the smoke run, where these
+hand-overs run 16 times). Any other callee whose flags are read (a flag-preserving body, `inc`, a shift, a tail jump,
+an import, a replaced or indirect call) keeps the caller's flags across the call, as before, with a lift-time
+`WARNING flag join` (none in CoS or HP1); so does every `_flags` fallback left. Every function in a hand-over computes
+`_cf`; an export that would need a carry the function does not track writes nothing and warns, and so does any
+hand-over to or from a function with a flag writer the lifter may model wrong: only a body whose every flag writer is
+`cmp`, `test`, `add`, `sub`, `and`, `or`, `xor`, `adc`, `sbb`, `inc`, `dec` or a shift by a non-zero immediate hands
+flags to an entry, loads a hand-back or takes flags on entry (so not after `neg`'s OF, a shift by a count that may be
+0, a rotate's stale carry, the SSE and x87 compares, `sahf` or `popf`); those sites keep the old lift's flags.
 
 **Result:** 23 never-set conditions left, all in the kept alias entries above (each warned; none logged
-`flag read on entry` in the smoke run); 3 more are real REPE/REPNE ones. Against the lift before this work 1,199
-bodies changed: 898 lose dead blocks, 172 compute OF in `adc`/`sbb`, 111 both, 4 the 16-bit `adc`/`sbb` carry, 8 hand
-flags across a call, 6 aliases only log an entry read; 1 alias body gone (0x80072), 17 added (the data-word
-aliases). The lift is 52 MB instead of 65. `stubcheck` 3 stubs, 0 real code; `switchaudit` loses only dispatchers in
-dead code (495 -> 371 switches; the 2 short ones outside alias copies were dead copies). Lifter tests: the 11 known
-failures, nothing new; ctest 28/28; smoke OK (the Burrow intro at 50 and 60 s); the 14,227-step Burrow replay
-REPLAY_RESULT. HP1 (same lifter): 215 -> 206 `_flags` conditions: 199 in D3DX data decoded as code (`sub_001F20D0`),
-1 REPE, 6 in kept alias entries named by data words (0x20010..0x200BE, 0x41E54), each warned.
+`flag read on entry` in the smoke run); 3 more are real REPE/REPNE ones. Against the lift before this work 1,215
+bodies changed: 892 lose dead blocks, 173 compute OF in `adc`/`sbb` or the 8/16-bit `add`/`sub`/`adc`/`sbb` carry at
+the operand width, 113 both, 27 hand flags across a call, 4 get the 16-bit `adc` fix, 6 aliases only log an entry read; 1 alias body gone
+(0x80072), 17 added (the data-word aliases). The lift is 52 MB instead of 65. `stubcheck` 3 stubs, 0 real code;
+`switchaudit` loses only dispatchers in dead code (495 -> 371 switches; the 2 short ones outside alias copies were
+dead copies). Lifter tests: the 11 known failures, nothing new; ctest 28/28; smoke OK (the Burrow intro at 50 and
+60 s); the 14,227-step Burrow replay is IDENTICAL. HP1 (same lifter): 215 -> 206 `_flags` conditions: 199 in D3DX
+data decoded as code (`sub_001F20D0`), 1 REPE, 6 in kept alias entries named by data words (0x20010..0x200BE,
+0x41E54), each warned.
+
+**Open (last review, 2026-12-20):** an entry hand-over after `inc`/`dec` in the caller can export a carry the caller's
+own function never set (its `_cf` local is 0; the hardware CF came from further up); an entry that runs `lahf` gets no
+AF; an allowed shift by an immediate wider than the operand (`shl ax,17`) emits a negative C shift that does not
+compile. None occurs in CoS (0 compile errors; its 2 entry hand-overs come from `cmp`).
 
 **Not proven:** the fixed CRT branches only matter for NaN or infinite arguments (the Burrow intro runs the changed
 CRT functions, with ordinary arguments), and the timer branch only for a due time 2^32 or more ticks away with a
