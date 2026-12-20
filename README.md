@@ -151,8 +151,6 @@ To remove the game, open the installer and choose **Remove**.
   Flourish & Blotts, the Leaky Cauldron, Gambol & Japes, Mulpeppers), the flying car and the forest, Hogwarts up to the
   Gryffindor common room and the flying lesson. Picture, sound, pad, vibration and saving at a scroll worked; no freeze in
   the Leaky Cauldron (0.1.x froze at its cellar door). Later chapters were not played yet.
-- **Slow motion in two shops** (Mulpeppers' Apothecary at exactly half speed, Gambol & Japes now and then), at every
-  Resolution Scale. The cause is found: the renderer's W-buffer depth path costs too much GPU time there. A fix is in work.
 - **Wide pictures (16:9, Screen)** are for play: the front end (title, Options) and the movies keep their 4:3 shape with
   bars, and the scroll menus (inventory, TO DO, maps) stay in the 4:3 middle, as on the Xbox.
 - **Skip Cutscenes** fast-forwards differently from run to run (the picture and the game are fine; a recording made with it on

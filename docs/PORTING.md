@@ -660,6 +660,9 @@ empty; `nv2a_attr_box` reads 4, 8, 12 or 16 bytes by a constant size. The same v
 | 10 Gambol & Japes, 1x | 31-55 | 58.6-59.9 (one window 53.4) | 2.7-7.3 / 2.8-7.4 |
 | 10 Gambol & Japes, 4x | 44-53 | 58.0-59.7 | 5-9 / 4.5-6.9 |
 
+Rechecked after the merge on a quiet Mac (no other game running): level 7 with Bloom 59.9-60.0 fps at 1x, 59.5-59.6 at
+5x (the owner's settings); rec3 IDENTICAL over 14,227 steps.
+
 10 s windows after the warp, `RECOMP_FPS_LOG=1`; the Mac was shared with other game runs the whole time, which is
 what moves the GPU column. Off-screen test 6.6 -> 3.1 us a draw (level 7), 4.0 -> 2.1 (level 10).
 
@@ -789,10 +792,11 @@ Found:
   of them, the settings menu open in the other, at Resolution Scale 1x as well). The world is frame-locked (3m), so a
   late pass is slow motion, as on the Xbox. Reproduced by `HPCOS_WARP=7:0` at 1x: 30.0 fps, GPU 8-18 ms per frame for
   603 draws in 3 passes, no staging flushes. A/B: `RECOMP_MTL_WDEPTH=0` gives GPU 3-5 ms and 58-60 fps,
-  `RECOMP_MTL_ZCLAMP_PIXEL=0` GPU ~3 ms: the fragment-depth paths cost it. Turning the W-buffer off is not a fix (it
-  fixed 0.1.x's decal z-fighting); the renderer fix is in work.
+  `RECOMP_MTL_ZCLAMP_PIXEL=0` GPU ~3 ms. That A/B was wrong: it ran beside other games' replays on the
+  same GPU. A clean measurement (section 3q) showed GPU 2-5 ms and the pushbuffer thread's per-vertex attribute loop as
+  the cost; fixed there: 60 fps in both shops at 1x, 4x and 5x with Bloom.
 - **2D at wide pictures:** the TO DO scroll's checkboxes left of the paper; the title menu's dark panel narrower than
-  the menu. In work.
+  the menu. Fixed (3n): the front end is 4:3 with bars; scroll-menu sprites stay on the scroll.
 - **Replay** of the session differs at tick 3857 (the Burrow, after both opening cutscenes were skipped): the pair of
   Eurocom generators differs while Harry and rand() agree. The fast-forward's passes per flip are host-timed; in work
   (Skip Cutscenes must be deterministic before recordings made with it on can be replayed).
