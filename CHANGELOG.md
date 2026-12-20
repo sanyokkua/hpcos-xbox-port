@@ -14,7 +14,9 @@
   in play; the silent scroll was a missing function fixed in 0.1.0) and the crate spawner's clean-up guard (its freeze
   was a missing function too).
 - Widescreen: Picture 16:9 and Screen (the new default) show more of the world at the sides, at the game's own height;
-  the HUD moves to the screen's edges, menus, the pause, subtitles and movies keep their 4:3 shape. Checked to play
+  the HUD moves to the screen's edges, menus, the pause, subtitles and movies keep their 4:3 shape; the title and
+  Options screens are shown 4:3 with bars (the title's dark fade covered only the middle), and the TO DO list's check
+  boxes stay on the paper. Checked to play
   exactly as at 4:3. 4:3 is still there.
 - Opening the settings menu in play pauses the game with its own pause menu (not in cutscenes).
 - Resolution Scale shows the size each step draws (from the game's 640×480).

@@ -151,8 +151,8 @@ To remove the game, open the installer and choose **Remove**.
 - **To check at play:** the Leaky Cauldron cellar door after picking up a bean (0.1.x froze there; the cause is fixed in the
   new build but not seen at play yet), saving with a scroll after the Burrow's End Day (a fix is in, never confirmed at a
   scroll), vibration, and what White, Black, the triggers and Back do.
-- **Wide views (16:9, Screen)** were proven in the Burrow only. On the front end's legal screen two faint 1-pixel lines can show
-  at the top at Screen. Movies keep their 4:3 shape with bars.
+- **Wide views (16:9, Screen)** were proven in the Burrow only. The front end (title, Options) and the movies keep their 4:3
+  shape with bars; the in-play scroll menus (inventory, TO DO, maps) stay in the 4:3 middle.
 - **Skip Cutscenes** was proven on the Burrow's opening cutscenes. A cutscene with a choice prompt, or one that changes the
   level, was not seen.
 - **No reverb.** The stand-in for the Xbox's sound chip runs no effect programs; this affects every port on this engine.
