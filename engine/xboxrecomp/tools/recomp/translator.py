@@ -3286,6 +3286,12 @@ class FunctionTranslator:
             lines.append("    " + call_flag_import(entry_bits, None,
                                                    self.lifter.needs_cf,
                                                    "g_call_in_sp"))
+        elif start not in dead and _entry_flag_reads(instructions):
+            # Kept for a pointer that may enter it (a seed, a data word, a mov
+            # or push immediate), but no code hands it flags: if it ever runs,
+            # the log says so (the lift-time warning names it too).
+            lines.append(f'    RECOMP_UNIMPL("flag read on entry, no flags handed'
+                         f' over", 0x{start:08X}u);')
         self.lifter.handoff_misses = []
         for bb in blocks:
             if bb.start in dead:

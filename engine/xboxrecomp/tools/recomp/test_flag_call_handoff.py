@@ -106,6 +106,8 @@ def test_entry_nobody_calls_warns():
     t, code = _single(bytes.fromhex("52" "7402" "31c0" "5a" "c3"))
     assert "g_call_zf" not in code, code
     assert any("an entry reads flags" in w for w in t.flag_join_warnings), t.flag_join_warnings
+    # If a pointer ever enters it, the run's log says so.
+    assert 'RECOMP_UNIMPL("flag read on entry' in code, code
 
 
 def test_read_after_a_call_out_of_the_lift_warns_and_keeps_the_old_compare():
