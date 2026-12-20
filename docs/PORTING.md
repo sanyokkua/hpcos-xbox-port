@@ -565,6 +565,15 @@ Debug switches added for this game:
 | `RECOMP_VPOFF_LOG` | viewport offset writes |
 | `HPCOS_WARP=<level>[:start]` | load a level 3 s into play, as the pause menu's debug level selector does (the level numbers are HP-COS's trainer's) |
 | `HPCOS_SAVE_NOW=<secs>` | ask for a save once, as a SAVE GAME scroll does |
+| `HPCOS_POS_LOG=1`, `HPCOS_TP="x,z;..."` | Harry's position twice a second / teleport him, one place per 1.5 s, the first 20 s after a warp |
+| `HPCOS_DIFF_DIR=<dir>`, `HPCOS_DIFF_AT="n,..."` | differential-test dumps around Harry's update `0x53710` (`tools/difftest.py` is not in this tree yet: only the dumps exist) |
+| `HPCOS_PEEK="addr:f\|x\|d,..."`, `HPCOS_MEMSNAP=<dir>` | guest words every 60 passes / `.data` snapshots every 120 passes |
+
+The dev tools (`HPCOS_WARP`, `SAVE_NOW`, `POS_LOG`, `TP`, `DIFF_*`, `PEEK`, `MEMSNAP`) are in `games/hpcos/devtools.c`, all off
+unless set. The old tree's `HPCOS_PAUSE_OPTS` was not carried.
+Level numbers (table at `0x1E3DE8`, checked by warp 2026-12-20): 0 The Burrow, 4 Borgin & Burkes, 5 Diagon Alley, 7 Mulpeppers,
+8 Leaky Cauldron (start 0 and 1 both put Harry at -14.35 0.46 -5.41, in its front hall), 12 Whomping Willow, 30 Gryffindor Common
+Room. No level of its own for the cellar was found in the table (it is likely a part of 8).
 | `HPCOS_STEPLOCK=0` | step lock off (flips not paced to 59.94 Hz) (3m) |
 | `HPCOS_STEP_LOG=<file>` | a line of state per world step (3m) |
 | `HPCOS_PAD_RECORD=<file>`, `HPCOS_PAD_REPLAY=<file>` | pad 1 recorded / replayed read by read (3m; `tools/record_play.sh`) |
