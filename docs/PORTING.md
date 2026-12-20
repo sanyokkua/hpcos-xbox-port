@@ -632,6 +632,48 @@ zero low half; no run reached one. The plan reads the bodies linearly; a read af
 translator's recovered control flow reaches keeps the caller's flags without a warning (the lift before did the same
 everywhere). `longjmp` or SEH between a hand-over and its read is not modelled.
 
+## 3q. Slow motion in Mulpeppers and Gambol & Japes (2026-12-20)
+
+The owner's play test: Mulpeppers' Apothecary (level 7) at exactly 30 steps a second, Gambol & Japes (level 10) at
+25-50, at every Resolution Scale, 1x included. The world is frame-locked, so this was slow motion.
+
+**Not the GPU, not the W-buffer.** Reproduced with `HPCOS_WARP=7:0` (M1 Pro, 640x480): 30.5-33.5 fps with the GPU
+at 2-5 ms a command buffer, one per frame; `RECOMP_MTL_WDEPTH=0` gave the same 30-34 fps. (An earlier reading of
+8-18 ms GPU and 60 fps without the W-buffer was taken while other game instances shared the Mac; it did not repeat.)
+
+**Cause: the pushbuffer thread's vertex work.** `sample` of the game in level 7: the game thread waits 93% of the
+time for the pushbuffer (`KeWaitForSingleObject`); the pushbuffer thread is busy all the time, ~70% of it in
+`draw_primitive` -> `send_raw`, ~20% waiting for a retire, and only ~9% in the Metal draw itself. Level 7 draws ~640
+batches a frame over ~830 vertices each (`[cull] ... 832 vertices/draw`). `send_raw` tested all 16 attributes of
+every vertex to find the few the backend cannot read in place (packed normals), ~8.6M loop steps a frame, and the
+off-screen box test (`nv2a_attr_box`) called `memcpy` with a variable size for every position (6.6 us a draw). A
+frame took more than 16.7 ms of CPU, so every flip waited for the second vblank.
+
+**Fix (engine, output unchanged):** `send_raw` builds the mask of attributes to convert once per batch (all 16 without
+direct arrays, else present and not direct, as before) and loops over its set bits only, and not at all when it is
+empty; `nv2a_attr_box` reads 4, 8, 12 or 16 bytes by a constant size. The same values reach the backend.
+
+| Level, scale | fps before | fps after | GPU ms a frame (before / after) |
+|---|---|---|---|
+| 7 Mulpeppers, 1x | 30.5-33.5 | 59.8-59.9 | 2-5 / 2.5-9 |
+| 7 Mulpeppers, 4x | 29.8-43.9 | 59.1-59.7 | 6-11.5 / 6-10 |
+| 10 Gambol & Japes, 1x | 31-55 | 58.6-59.9 (one window 53.4) | 2.7-7.3 / 2.8-7.4 |
+| 10 Gambol & Japes, 4x | 44-53 | 58.0-59.7 | 5-9 / 4.5-6.9 |
+
+10 s windows after the warp, `RECOMP_FPS_LOG=1`; the Mac was shared with other game runs the whole time, which is
+what moves the GPU column. Off-screen test 6.6 -> 3.1 us a draw (level 7), 4.0 -> 2.1 (level 10).
+
+**Same picture, same game:** the 14,227-step seeded Burrow replay is IDENTICAL with both builds, and its pictures at
+8 steps (`HPCOS_SHOT_STEPS`) are byte-identical between them. In the W-buffer levels themselves (warp, `HPCOS_SEED=1234`,
+pictures at 600-3600 steps after the level start): level 7 byte-identical between the builds at 600-2400 (from 3000 on
+two runs of the old build differ too); level 10 identical in a second run of each pair. Its one difference is the
+shopkeeper's pose behind the counter, which changes from run to run with the old build as well (a 400 ms host stall
+moves it): a timing-dependent animation, not this change. Tests: ctest 28/28, `tests/shared_neutral.sh`, smoke.
+Reviewed by Codex (gpt-6.2-sol, high): no issues.
+
+The same executor runs HP1, FlatOut, NFSU and NFSU2 (identical `send_raw` and `nv2a_attr_box`); the change is a
+speed-up there too and changes nothing they draw.
+
 ## 4. Port features (0.2.0)
 
 - **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.
