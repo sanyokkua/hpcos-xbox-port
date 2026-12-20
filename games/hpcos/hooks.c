@@ -327,7 +327,7 @@ extern void sub_00039880_gen(void);
 void sub_00039880(void)
 {
     uint32_t sp = esp, ret = MEM32(esp), cam = MEM32(esp + 4), mat = MEM32(esp + 8), self = ecx;
-    int twice = hpcos_view_cull_twice(ret, cam);
+    int twice = hpcos_view_cull_twice(ret);
     sub_00039880_gen();
     if (twice && eax == 0) {
         uint32_t wide = eax;
@@ -366,10 +366,14 @@ void sub_00035230(void) { hpcos_view_rng(MEM32(esp), 0); sub_00035230_gen(); }
 extern void sub_00127747_gen(void);
 void sub_00127747(void) { hpcos_view_rng(MEM32(esp), 1); sub_00127747_gen(); }
 
-/* 2D: the HUD (0xAC370, from the world render) goes to the edges but its text boxes (0xAC450) to the middle, the lens
- * flare (0x31930) stays where the wide camera put it, the rest goes to the 4:3 middle; each quad is marked when 0x1A360 queues it, and placed at the flush. */
+/* 2D: the HUD (0xAC370, and the screen objects 0x38A00 with the action buttons, from the world render) goes to the edges, each of its strings
+ * (the text drawer 0x33870) as one piece, but its text boxes (0xAC450) to the middle; the lens flare (0x31930) stays
+ * where the wide camera put it; the rest goes to the 4:3 middle. Each quad is marked when 0x1A360 queues it and placed
+ * at the flush. */
 extern void sub_000AC370_gen(void);
 void sub_000AC370(void) { hpcos_view_hud(1); sub_000AC370_gen(); hpcos_view_hud(0); }
+extern void sub_00038A00_gen(void);   /* the screen objects' 2D ([0x51E040] list, callback +0xCC): the action buttons */
+void sub_00038A00(void) { hpcos_view_hud(1); sub_00038A00_gen(); hpcos_view_hud(0); }
 extern void sub_00033870_gen(void);
 void sub_00033870(void) { hpcos_view_string(1); sub_00033870_gen(); hpcos_view_string(0); }
 extern void sub_000AC450_gen(void);

@@ -20,19 +20,21 @@
  *
  * The "last drawn" stamp. The entity draws 0x20210 and 0x31E20 store the world step [0x51D130] in [entity+0xF8] when
  * their cull 0x39880 passes, and game logic reads "steps since drawn" (0xCCEE8, 0xCE1FB, 0xECFAA, 0x10BC41). The cull
- * of a draw therefore runs twice in the pass: the wide answer decides the draw, the stock answer the stamp. When only
- * the wide view sees an entity, the draw's writes that the stock game would not have made are put back after the draw:
- * the stamp, 0x31E20's flags at +0xE8, +0x114, +0x117, and the Eurocom random pair (the draw runs the entity's own
- * callback, which can draw from it). What else such a callback changes (it can start an animation) is not put back:
- * that is why the A/B replay decides the default (docs/PORTING.md, "Picture").
+ * of a draw therefore runs twice in the pass: the wide answer decides the draw, the stock answer the stamp. The cull
+ * tests the camera of the entity's room (a heap copy that the render's room walk 0x49EB0 / 0x48A10 cuts from 0x50C1D4
+ * to the portals it was seen through, so from the wide view); for the stock answer its window is cut to the stock
+ * half-angles for the call (0x34950). When only the wide view sees an entity, the draw's writes that the stock game
+ * would not have made are put back after the draw: the stamp, 0x31E20's flags at +0xE8, +0x114, +0x117, and the
+ * Eurocom random pair (the draw runs the entity's own callback, which can draw from it; no such draw was seen). The
+ * step-log replay at 4:3, 16:9, 16:10 and Screen gave the same game (docs/PORTING.md, "Picture").
  *
  * 2D. All 2D quads go through 0x1A360 into one batch (quads of four 0x1C-byte vertices at 0x4A0D78, count
  * [0x4BCDF4]) in a 640x480 space, drawn by 0x1A630 once a frame. Each quad is marked when it is queued: the HUD
- * (0xAC370, from the world render) goes to the picture's edges, but its text boxes (0xAC450: subtitles, hints; their
- * words are far apart, so the 2D grouping would send the first and last word to opposite edges) stay in the middle; the
+ * (0xAC370 and the screen objects 0x38A00 with the action buttons, from the world render) goes to the picture's edges,
+ * each of its strings (the text drawer 0x33870) as one piece (a subtitle's justified words are far apart, and the 2D
+ * grouping would send the first and last word to opposite edges); its text boxes (0xAC450) stay in the middle; the
  * lens flare (0x31930), placed with the widened camera already, stays; everything else (menus, the pause, the front
- * end's text) goes to the 4:3 middle.
- * Full-width quads (the cutscene bars, fades) stay full width.
+ * end's text) goes to the 4:3 middle. Full-width quads (the cutscene bars, fades) stay full width.
  *
  * Drawing only: no game state is read or written but the camera during the pass, the stamp and flags of an entity
  * only the wide view drew (put back), and the 2D vertices being drawn. */
@@ -73,8 +75,6 @@ static struct {
     unsigned room_cams;  /* stock answers on a room's camera (log) */
 } V;
 
-static unsigned s_culls, s_culls_twice, s_culls_open;   /* DEBUG */
-static uint32_t s_cull_cam;
 static int s_depth;
 
 static void widen_camera(void)
@@ -149,9 +149,7 @@ void hpcos_view_close(void)
     fprintf(stderr, "[view] passes %u-%u (wide x%.3f): %u entity draws only the wide view made (%u with random draws "
             "taken back), %u random draws inside the passes\n", frames - 599, frames, (double)V.wide_by, V.only_wide,
             V.rng_kept, V.rng);
-    fprintf(stderr, "[view] culls %u, in the pass %u (camera %08X), run twice %u; stock answers on a room's camera "
-            "%u\n", s_culls, s_culls_open, s_cull_cam, s_culls_twice, V.room_cams);
-    s_culls = s_culls_open = s_culls_twice = 0;
+    fprintf(stderr, "[view] stock answers on a room's camera: %u\n", V.room_cams);
     V.room_cams = 0;
     V.only_wide = 0;
     V.rng = 0;
@@ -313,11 +311,8 @@ int hpcos_view_only_wide(void)
     return s_depth > 0 && s_depth <= DRAW_DEPTH && s_draw[s_depth - 1].only_wide;
 }
 
-int hpcos_view_cull_twice(uint32_t ret, uint32_t cam)
+int hpcos_view_cull_twice(uint32_t ret)
 {
-    s_culls++;
-    if (V.open) { s_culls_open++; s_cull_cam = cam; }
-    if (V.open && V.wide_by != 1.0f && s_depth > 0) s_culls_twice++;
     return V.open && V.wide_by != 1.0f && s_depth > 0 && s_depth <= DRAW_DEPTH
            && (ret == 0x00020271u || ret == 0x000202AFu || ret == 0x00031EC8u);
 }
@@ -335,9 +330,22 @@ static unsigned char s_kind[QUAD_MAX];
 static int s_hud, s_flare, s_text, s_string;
 static unsigned s_strings;
 
+/* The HUD goes to the edges in play only (game mode state 4, not the front end, level 51): the front end draws it too
+ * (its legal screen two empty tiles at the top, which moved apart show their edges). */
 void hpcos_view_hud(int on)
 {
-    s_hud += on ? 1 : -1;
+    static unsigned char counted[8];   /* per open HUD call: whether it was in play */
+    static int depth;
+    if (on) {
+        int play = MEM32(0x001E7FC0u) == 4 && MEM32(0x00527B78u) != 51;
+        if (depth < 8)
+            counted[depth] = (unsigned char)play;
+        depth++;
+        s_hud += play;
+    } else if (depth > 0) {
+        depth--;
+        s_hud -= depth < 8 ? counted[depth] : 0;
+    }
 }
 
 void hpcos_view_text(int on)
@@ -400,6 +408,21 @@ void hpcos_view_flush(void)
     if (n == 0 || n > QUAD_MAX || wv_wide() == 1.0f)
         return;
     while ((run = hpcos_run(s_kind, n, from)) > 0) {
+        if (view_log() >= 2) {   /* dev: the 2D runs of every 600th flush (HPCOS_VIEW_LOG=2) */
+            static unsigned flushes;
+            if (from == 0)
+                flushes++;
+            if (flushes % 600 == 0 || view_log() >= 3) {
+                float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+                uint32_t k, at = QUADS + 0x70u * from;
+                for (k = 0; k < run * 4u; k++) {
+                    float x = MEMF(at + 0x1Cu * k), y = MEMF(at + 0x1Cu * k + 4);
+                    x0 = x < x0 ? x : x0; x1 = x > x1 ? x : x1; y0 = y < y0 ? y : y0; y1 = y > y1 ? y : y1;
+                }
+                fprintf(stderr, "[view] 2D run kind %u, %u quads, x %.0f..%.0f y %.0f..%.0f\n", s_kind[from], run, x0, x1,
+                        y0, y1);
+            }
+        }
         if (s_kind[from] > K_FLARE) {
             place_string(QUADS + 0x70u * from, run * 4u);
         } else if (s_kind[from] != K_FLARE) {

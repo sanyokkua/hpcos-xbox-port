@@ -19,7 +19,7 @@ void hpcos_view_rng(uint32_t ret, int crt); /* a random draw (counted inside the
 void hpcos_view_draw_begin(uint32_t ent);
 void hpcos_view_draw_end(void);
 int  hpcos_view_only_wide(void);        /* inside a draw only the wide view made */
-int  hpcos_view_cull_twice(uint32_t ret, uint32_t cam);
+int  hpcos_view_cull_twice(uint32_t ret);
 void hpcos_view_cull_stock(int wide_culled, int stock_culled);
 
 /* 2D */
