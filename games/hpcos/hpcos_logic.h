@@ -180,7 +180,7 @@ typedef struct {
 
 #define HPCOS_CUT_CAMERA     7u
 #define HPCOS_CUT_CONTROL    0x8000u
-#define HPCOS_PAUSE_OPEN     0x100u
+#define HPCOS_PAUSE_MENU     0x100u
 #define HPCOS_FRONT_END      51u
 #define HPCOS_MODE_LEVEL     4u
 #define HPCOS_PAD_START_BACK 0x0030u   /* XInput's buttons word: Start 0x10, Back 0x20 */
@@ -192,7 +192,7 @@ typedef struct {
  * seen and the lock has held since. */
 static inline int hpcos_cut_scene(const HpcosCutState *s, int *cut)
 {
-    if (s->choice || (s->pause & HPCOS_PAUSE_OPEN) || s->save || (s->next_level & 0xFFFFu) != 0xFFFFu ||
+    if (s->choice || (s->pause & HPCOS_PAUSE_MENU) || s->save || (s->next_level & 0xFFFFu) != 0xFFFFu ||
         s->level == HPCOS_FRONT_END || s->mode != HPCOS_MODE_LEVEL)
         *cut = 0;
     else if (s->camera == HPCOS_CUT_CAMERA)
