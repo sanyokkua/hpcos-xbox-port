@@ -61,20 +61,20 @@ def test_entry_reads_the_flags_its_caller_hands_over():
     t, db = _translator()
     f = _lift(t, db, BASE + 0x40)
     assert "if (_flags" not in f, f
-    assert "_ezf = g_call_zf;" in f, f
+    assert "_ezf = _hand ? g_call_zf" in f, f
 
 
 def test_callee_whose_flags_are_read_writes_them_at_its_ret():
     t, db = _translator()
     g = _lift(t, db, BASE + 0x20)
-    assert "g_call_zf = (" in g, g
+    assert "g_call_zf = (" in g and "g_call_sp = esp + 4;" in g, g
 
 
 def test_read_after_a_call_loads_the_callee_flags():
     t, db = _translator()
     h = _lift(t, db, BASE + 0x60)
     assert "if (_flags" not in h, h
-    assert "_ezf = g_call_zf;" in h, h
+    assert "_ezf = _hand ? g_call_zf" in h, h
     assert "CMP_EQ" not in h, h
 
 
@@ -82,7 +82,7 @@ def test_caller_with_its_own_flags_writes_them_before_the_call():
     t, db = _translator()
     k = _lift(t, db, BASE + 0x80)
     before_call = k.split("sub_00010040")[0]
-    assert "g_call_zf = (" in before_call, k
+    assert "g_call_zf = (" in before_call and "g_call_sp = esp - 4;" in before_call, k
 
 
 def test_no_warning_when_every_path_is_handed_over():
@@ -108,13 +108,15 @@ def test_entry_nobody_calls_warns():
     assert any("an entry reads flags" in w for w in t.flag_join_warnings), t.flag_join_warnings
 
 
-def test_read_after_a_call_out_of_the_lift_warns_and_drops_the_old_compare():
-    # cmp eax,1; call <outside>; je t; xor eax,eax; t: ret
+def test_read_after_a_call_out_of_the_lift_warns_and_keeps_the_old_compare():
+    # cmp eax,1; call <outside>; je t; xor eax,eax; t: ret -- the callee is not
+    # lifted from its bytes (an import, a stub): nothing hands its flags over,
+    # so the je keeps the caller's compare, as the lift before hand-overs did.
     image = bytes.fromhex("83f801") + _call(BASE + 3, 0x20000) + bytes.fromhex("7402" "31c0" "c3")
     t, code = _single(image)
-    je = [line for line in code.splitlines() if "/* je" in line or "_flags /* je" in line]
-    assert je and "CMP_EQ" not in je[0], code
-    assert any("a call before it" in w for w in t.flag_join_warnings), t.flag_join_warnings
+    assert "g_call" not in code, code
+    assert "if (_flags" not in code, code
+    assert any("cannot be handed over" in w for w in t.flag_join_warnings), t.flag_join_warnings
 
 
 def test_handoff_runs_like_the_x86_code():
@@ -135,7 +137,7 @@ def test_handoff_runs_like_the_x86_code():
                 os.environ[k] = v
     src = ["#include \"recomp_types.h\"", "#include <stdio.h>",
            "RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp, g_seh_ebp;",
-           "RECOMP_TLS int g_call_zf, g_call_cf, g_call_sf, g_call_of, g_call_pf;",
+           "RECOMP_TLS int g_call_zf, g_call_cf, g_call_sf, g_call_of, g_call_pf; RECOMP_TLS uint32_t g_call_sp;",
            "volatile int g_gil_contended; void recomp_preempt(void) {}",
            "static uint8_t mem[0x2000]; ptrdiff_t g_xbox_mem_offset;"]
     src += [f"void sub_{s:08X}(void);" for s in sorted(db)]

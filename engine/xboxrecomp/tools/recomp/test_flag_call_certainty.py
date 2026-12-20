@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: MIT
+"""Flags handed across calls only where it is certain; the old reading everywhere else.
+
+Each case is x86 code, lifted, compiled with the runtime header and run against a model of what
+the x86 code computes (review of the call hand-over, 2026-12-20):
+
+- a callee whose ret has no flag state, or one that keeps the caller's flags (`nop; ret`), must
+  leave the caller's own compare (the old lift was right there), never a stale hand-over;
+- a callee that hands CF over computes it (`add eax, 1; ret` before a `jb`);
+- a hand-over by falling into the next body after a join declares what it uses;
+- a callee that leaves by a tail jump hands over from the body that returns;
+- a jcc that leaves for an entry reading the flags hands them over (`je Alias`);
+- every flag read after the call counts (`setz dl; jb`), and a leading adc reads the carry in;
+- a cycle no path enters (`L: je L`) is not lifted;
+- `adc ax, -1` carries at bit 16, not bit 32.
+"""
+import os
+import shutil
+import subprocess
+import tempfile
+
+from tools.recomp import config
+from tools.recomp.translator import FunctionTranslator
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+HEADER_DIR = os.path.join(ROOT, "templates", "runtime")
+BASE = 0x10000
+
+
+def _rel(op, at, target):
+    return bytes([op]) + ((target - (at + 5)) & 0xFFFFFFFF).to_bytes(4, "little")
+
+
+def _lift(funcs, manual=()):
+    """funcs: {offset: bytes}. Returns (translator, {start: C body})."""
+    size = max(o + len(b) for o, b in funcs.items()) + 0x10
+    img = bytearray(b"\xcc" * size)
+    for o, b in funcs.items():
+        img[o:o + len(b)] = b
+    config._install([config.Section(".text", BASE, size, 0, size, True)],
+                    entry_point=BASE, kernel_thunk_addr=BASE, origin="flag-call-certainty")
+    db = {BASE + o: {"start": hex(BASE + o), "end": BASE + o + len(b), "_addr": BASE + o,
+                     "size": len(b), "name": f"sub_{BASE + o:08X}"}
+          for o, b in funcs.items()}
+    t = FunctionTranslator(bytes(img), db)
+    t.lifter.manual_functions = set(manual)
+    saved = {k: os.environ.get(k) for k in ("RECOMP_LEAF_LOCALS", "RECOMP_REG_LOCALS")}
+    os.environ.update(RECOMP_LEAF_LOCALS="0", RECOMP_REG_LOCALS="0")
+    try:
+        bodies = {s: t.translate_function(s, db[s]) for s in sorted(db) if s not in manual}
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return t, bodies
+
+
+def _run(bodies, calls, extra_c=""):
+    """calls: [(start, eax, ecx, edx)]. Returns [(eax, ecx)] or None without a compiler."""
+    cc = shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
+    if not cc:
+        print("skipped: no C compiler")
+        return None
+    src = ["#include \"recomp_types.h\"", "#include <stdio.h>",
+           "RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp, g_seh_ebp;",
+           "RECOMP_TLS int g_call_zf, g_call_cf, g_call_sf, g_call_of, g_call_pf;",
+           "RECOMP_TLS uint32_t g_call_sp;",
+           "volatile int g_gil_contended; void recomp_preempt(void) {}",
+           "static uint8_t mem[0x2000]; ptrdiff_t g_xbox_mem_offset;", extra_c]
+    src += [f"void sub_{s:08X}(void);" for s in sorted(bodies)]
+    src += list(bodies.values())
+    src.append("static void run(void (*fn)(void), uint32_t a, uint32_t c, uint32_t d) {"
+               " g_eax = a; g_ecx = c; g_edx = d;"
+               " g_xbox_mem_offset = (ptrdiff_t)(uintptr_t)mem; g_esp = 0x1F00; fn();"
+               " printf(\"%u %u\\n\", g_eax, g_ecx); }")
+    src.append("int main(void) {")
+    for s, a, c, d in calls:
+        src.append(f" run(sub_{s:08X}, {a}u, {c}u, {d}u);")
+    src.append(" return 0; }")
+    with tempfile.TemporaryDirectory() as tmp:
+        c_path, exe = os.path.join(tmp, "t.c"), os.path.join(tmp, "t")
+        with open(c_path, "w") as fh:
+            fh.write("\n".join(src))
+        r = subprocess.run([cc, "-O1", "-w", "-DRECOMP_GENERATED_CODE", "-I", HEADER_DIR,
+                            c_path, "-o", exe], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr[-3000:]
+        out = subprocess.run([exe], check=True, capture_output=True, text=True).stdout.split()
+    return [(int(out[i]), int(out[i + 1])) for i in range(0, len(out), 2)]
+
+
+# cmp eax,1; call F; je t; xor eax,eax; ret; t: mov eax,1; ret
+def _caller_cmp1(at_f):
+    return (bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, at_f)
+            + bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3"))
+
+
+def test_flag_preserving_callee_keeps_the_callers_compare():
+    # F = nop; ret: x86 leaves the caller's ZF. Its ret has no flag state, so it
+    # hands nothing over (a warning) and the caller keeps its own compare.
+    t, bodies = _lift({0: _caller_cmp1(BASE + 0x40), 0x40: bytes.fromhex("90c3")})
+    assert all("if (_flags" not in b for b in bodies.values()), bodies
+    assert any("no source for Z" in w for w in t.flag_join_warnings), t.flag_join_warnings
+    got = _run(bodies, [(BASE, a, 0, 0) for a in (0, 1, 2)])
+    if got is not None:
+        assert [e for e, _ in got] == [0, 1, 0], got
+
+
+def test_stale_handover_is_never_read():
+    # A: call G (G = cmp eax,5; ret; its flags are read after another call)
+    # then cmp eax,1; call F; je. F = nop; ret writes nothing: the je must read
+    # A's compare, not what G handed over at the same stack depth.
+    g, f, x = BASE + 0x40, BASE + 0x50, BASE + 0x60
+    a = (_rel(0xE8, BASE, g) + bytes.fromhex("83f801") + _rel(0xE8, BASE + 8, f)
+         + bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3"))
+    # X: call G; je u; xor eax,eax; ret; u: mov eax,2; ret  (makes G an exporter)
+    xb = _rel(0xE8, x, g) + bytes.fromhex("7403" "31c0" "c3" "b802000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("83f805c3"), 0x50: bytes.fromhex("90c3"),
+                       0x60: xb})
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (1, 5)] + [(x, v, 0, 0) for v in (4, 5)])
+    if got is not None:
+        assert [e for e, _ in got] == [1, 0, 0, 2], got
+
+
+def test_replaced_callee_keeps_the_callers_compare_and_warns():
+    t, bodies = _lift({0: _caller_cmp1(BASE + 0x40), 0x40: bytes.fromhex("90c3")},
+                      manual={BASE + 0x40})
+    assert "g_call" not in bodies[BASE], bodies[BASE]
+    assert any("a replaced function" in w for w in t.flag_join_warnings), t.flag_join_warnings
+
+
+def test_carry_handed_over_compiles_and_runs():
+    # call F; jb t; xor eax,eax; ret; t: mov eax,1; ret | F: add eax,1; ret
+    f = BASE + 0x40
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7203" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("83c001c3")})
+    assert "g_call_cf = (" in bodies[f], bodies[f]
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (0, 5, 0xFFFFFFFF)])
+    if got is not None:
+        assert [e for e, _ in got] == [0, 0, 1], got
+
+
+# G: push edx; je t; xor eax,eax; pop edx; ret; t: mov eax,1; pop edx; ret
+G_READS_ZF = bytes.fromhex("52" "7404" "31c0" "5a" "c3" "b801000000" "5a" "c3")
+
+
+def test_fall_through_after_a_join_hands_over_and_compiles():
+    # F: test eax,eax; je L; dec ecx; jmp M; L: cmp edx,2; M: nop; (falls into G)
+    f = bytes.fromhex("85c0" "7403" "49" "eb03" "83fa02" "90")
+    t, bodies = _lift({0: f, len(f): G_READS_ZF})
+    assert all("if (_flags" not in b for b in bodies.values()), bodies
+    cases = [(0, 0, 2), (0, 0, 3), (1, 1, 0), (1, 2, 0)]
+    got = _run(bodies, [(BASE, a, c, d) for a, c, d in cases])
+    if got is not None:
+        want = [int(d == 2) if a == 0 else int(c - 1 == 0) for a, c, d in cases]
+        assert [e for e, _ in got] == want, got
+
+
+def test_tail_jump_hands_over_from_the_body_that_returns():
+    # A: call F; je t; ... | F: jmp G | G: cmp eax,3; ret
+    f, g = BASE + 0x40, BASE + 0x50
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: _rel(0xE9, f, g), 0x50: bytes.fromhex("83f803c3")})
+    assert "g_call_zf = (" in bodies[g], bodies[g]
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (2, 3, 4)])
+    if got is not None:
+        assert [e for e, _ in got] == [0, 1, 0], got
+
+
+def test_tail_jump_out_of_the_lift_warns():
+    f = BASE + 0x40
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3")
+    t, _ = _lift({0: a, 0x40: _rel(0xE9, f, 0x30000)})
+    assert any("not lifted" in w for w in t.flag_join_warnings), t.flag_join_warnings
+
+
+def test_jcc_into_an_entry_hands_over():
+    # A: cmp eax,4; je E; xor eax,eax; ret | B: cmp eax,6; call E; ret | E reads ZF
+    e, b = BASE + 0x40, BASE + 0x20
+    a = bytes.fromhex("83f804") + bytes([0x0F, 0x84]) + ((e - (BASE + 9)) & 0xFFFFFFFF).to_bytes(
+        4, "little") + bytes.fromhex("31c0" "c3")
+    bb = bytes.fromhex("83f806") + _rel(0xE8, b + 3, e) + bytes.fromhex("c3")
+    t, bodies = _lift({0: a, 0x20: bb, 0x40: G_READS_ZF})
+    assert all("if (_flags" not in x for x in bodies.values()), bodies
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (3, 4)] + [(b, v, 0, 0) for v in (5, 6)])
+    if got is not None:
+        assert [x for x, _ in got] == [0, 1, 0, 1], got
+
+
+def test_every_read_after_the_call_counts():
+    # call F; setz dl; jb t; movzx eax,dl; ret; t: movzx eax,dl; add eax,10; ret
+    # F: cmp eax,5; ret
+    f = BASE + 0x40
+    a = (_rel(0xE8, BASE, f) + bytes.fromhex("0f94c2" "7204" "0fb6c2" "c3"
+                                             "0fb6c2" "83c00a" "c3"))
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("83f805c3")})
+    assert "g_call_zf = (" in bodies[f] and "g_call_cf = (" in bodies[f], bodies[f]
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (4, 5, 6)])
+    if got is not None:
+        assert [x for x, _ in got] == [10, 1, 0], got
+
+
+def test_leading_adc_reads_the_carry_in():
+    # B: cmp eax,ecx; call E; ret | E: adc eax,0; ret
+    e = BASE + 0x40
+    b = bytes.fromhex("39c8") + _rel(0xE8, BASE + 2, e) + bytes.fromhex("c3")
+    t, bodies = _lift({0: b, 0x40: bytes.fromhex("83d000c3")})
+    got = _run(bodies, [(BASE, a, 5, 0) for a in (4, 5, 6)])
+    if got is not None:
+        assert [x for x, _ in got] == [5, 5, 6], got
+
+
+def test_cycle_no_path_enters_is_not_lifted():
+    # jmp R; L: je L; R: ret
+    t, bodies = _lift({0: bytes.fromhex("eb02" "74fe" "c3")})
+    code = bodies[BASE]
+    assert "if (_flags" not in code and "loc_00010002" not in code, code
+    assert "no path enters" in code, code
+
+
+def test_16bit_adc_carries_at_bit_16():
+    # cmp ecx,edx; adc ax,-1; setb cl; ret       (cl = CF of the 16-bit add)
+    # cmp ecx,edx; adc ax,-1; jo t; xor ecx,ecx; ret; t: mov ecx,1; ret
+    f1 = bytes.fromhex("39d1" "6683d0ff" "0f92c1" "c3")
+    f2 = bytes.fromhex("39d1" "6683d0ff" "7003" "31c9" "c3" "b901000000" "c3")
+    t, bodies = _lift({0: f1, 0x20: f2})
+    cases = [(0x0000, 1, 2), (0x0000, 2, 1), (0x0001, 2, 1), (0x8000, 2, 1), (0x8000, 1, 2),
+             (0x12340000, 2, 1)]
+    calls = [(BASE, a, c, d) for a, c, d in cases] + [(BASE + 0x20, a, c, d) for a, c, d in cases]
+    got = _run(bodies, calls)
+    if got is None:
+        return
+    want = []
+    for a, c, d in cases:
+        cf = int(c < d)
+        dd, t16 = a & 0xFFFF, (a & 0xFFFF) + 0xFFFF + cf
+        res = t16 & 0xFFFF
+        want.append(((a & 0xFFFF0000) | res, (c & ~0xFF) | ((t16 >> 16) & 1)))
+    for a, c, d in cases:
+        cf = int(c < d)
+        dd, res = a & 0xFFFF, ((a & 0xFFFF) + 0xFFFF + cf) & 0xFFFF
+        of = ((~(dd ^ 0xFFFF)) & (dd ^ res)) >> 15 & 1
+        want.append(((a & 0xFFFF0000) | res, of))
+    assert got == want, (got, want)
