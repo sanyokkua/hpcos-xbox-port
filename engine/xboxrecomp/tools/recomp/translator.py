@@ -172,8 +172,9 @@ def _keeps_flags(m):
 
 
 # Setters that define every flag a call hands over (ZCSOP).
+# (Not neg: the lifter's OF after neg is not exact.)
 _FULL_SETTERS = frozenset({
-    "cmp", "test", "add", "sub", "and", "or", "xor", "neg", "adc", "sbb",
+    "cmp", "test", "add", "sub", "and", "or", "xor", "adc", "sbb",
     "ucomiss", "comiss", "ucomisd", "comisd"})
 
 
@@ -203,9 +204,8 @@ def _sets_all_flags_at_every_ret(instructions):
                 break
             if insn.is_call:
                 return False
-            if m in ("ud2", "hlt", "int"):
-                break
-            # int3 is stepped over (a debug slide): the path goes on.
+            # int3, int 0x2d, ud2 and hlt: the lift may step over them (a
+            # debug slide), so the path goes on.
             if m == "jmp":
                 if insn.jump_target not in index:
                     return False                # tail jump or indirect
@@ -219,8 +219,8 @@ def _sets_all_flags_at_every_ret(instructions):
             elif m in _FULL_SETTERS and (
                     m in ("cmp", "test", "and", "or", "xor")
                     or _operand_width(insn.operands[0]) in (None, 4)):
-                # 8- and 16-bit add/sub/neg/adc/sbb flags are not all exact
-                # in the lifter (a sign-extended source, neg's OF): not certain.
+                # 8- and 16-bit add/sub/adc/sbb flags are not all exact in
+                # the lifter (a sign-extended source): not certain.
                 st = "full"
             elif not (_keeps_flags(m) or m.startswith(("set", "cmov"))):
                 st = "other"
@@ -1957,8 +1957,8 @@ class FunctionTranslator:
         cf_users are the functions that must compute _cf for a hand-over;
         import_sites, the calls after which the callee's flags are loaded.
         """
-        manual = (set(getattr(self.lifter, "manual_functions", ()))
-                  - set(getattr(self.lifter, "wrapped_functions", ())))
+        # Replaced and wrapped bodies: what runs is not (only) their bytes.
+        manual = set(getattr(self.lifter, "manual_functions", ()))
         bodies = {}
         for start, info in self.func_db.items():
             if start in manual:
@@ -2041,7 +2041,7 @@ class FunctionTranslator:
                     continue
                 if not reads:
                     continue        # nothing is known to read them: as before
-                what = ("a replaced function" if callee in manual
+                what = ("a replaced or wrapped function" if callee in manual
                         else "an indirect call" if callee is None
                         else "not lifted from its bytes" if callee not in bodies
                         else "it does not set all its flags itself on every"

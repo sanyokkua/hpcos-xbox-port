@@ -135,7 +135,7 @@ def test_replaced_callee_keeps_the_callers_compare_and_warns():
     t, bodies = _lift({0: _caller_cmp1(BASE + 0x40), 0x40: bytes.fromhex("90c3")},
                       manual={BASE + 0x40})
     assert "g_call" not in bodies[BASE], bodies[BASE]
-    assert any("a replaced function" in w for w in t.flag_join_warnings), t.flag_join_warnings
+    assert any("a replaced or wrapped function" in w for w in t.flag_join_warnings), t.flag_join_warnings
 
 
 def test_carry_handed_over_compiles_and_runs():
@@ -505,3 +505,39 @@ def test_only_calls_whose_flags_may_be_read_load_them():
     t, bodies = _lift({0: a, 0x20: bb, 0x40: bytes.fromhex("83f805c3")})
     assert "g_call_zf" in bodies[BASE], bodies[BASE]
     assert "g_call" not in bodies[b], bodies[b]
+
+
+def test_neg_is_not_a_certain_setter():
+    # cmp ecx,0; call F; jge .. | F: neg eax; ret -- the lifter's OF after neg
+    # is not exact (0x80000000), so nothing is handed over (a warning).
+    f = BASE + 0x40
+    a = bytes.fromhex("83f900") + _rel(0xE8, BASE + 3, f) + bytes.fromhex(
+        "7d03" "31c9" "c3" "b901000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("f7d8c3")})
+    assert "g_call" not in bodies[f], bodies[f]
+    assert any("does not set all its flags" in w for w in t.flag_join_warnings)
+
+
+def test_int_2d_path_is_followed_by_certification():
+    # F: jecxz L; cmp eax,0; ret; L: int 0x2d; int3; inc edx; ret
+    f = BASE + 0x40
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7203" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("e304" "83f800" "c3" "cd2d" "cc" "42" "c3")})
+    assert "g_call" not in bodies[f], bodies[f]
+    assert any("does not set all its flags" in w for w in t.flag_join_warnings)
+
+
+def test_call_into_an_entry_that_also_hands_back_clears_the_return_slot():
+    # A: cmp eax,1; call F; je t ... | F: adc eax,0; cmp eax,3; ret (reads CF
+    # on entry, hands all flags back): the call writes g_call_in_sp and clears
+    # g_call_sp, so an earlier call's hand-back can never answer it.
+    f = BASE + 0x40
+    a = bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, f) + bytes.fromhex(
+        "7403" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("83d000" "83f803" "c3")})
+    before = bodies[BASE].split("RECOMP_ABI_CALL(0x00010040u")[0].split("sub_00010040")[0]
+    assert "g_call_in_sp = esp - 4;" in before and "g_call_sp = 0;" in before, bodies[BASE]
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (0, 2, 3)])
+    if got is not None:
+        # eax + CF(eax < 1) == 3 ?
+        assert [x for x, _ in got] == [int(v + (v < 1) == 3) for v in (0, 2, 3)], got

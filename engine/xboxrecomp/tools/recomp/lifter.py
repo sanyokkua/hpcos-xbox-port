@@ -4129,14 +4129,17 @@ def _call_flag_handoff(lifter, curr, setter, ops):
     elif curr.mnemonic == "jmp" or curr.is_cond_jump:
         if not (lifter.func_start <= (curr.jump_target or 0) < lifter.func_end):
             target = curr.jump_target
+    # No hand-back left from earlier code may answer this call's.
+    clear = ("g_call_sp = 0;" if curr.is_call
+             and curr.address in lifter.flag_import_sites else None)
     if target in lifter.flag_in:
-        return _call_flag_export(
+        stmt = _call_flag_export(
             lifter, curr, setter, ops, lifter.flag_in[target],
             f"0x{target:08X} reads them", "esp - 4" if curr.is_call else "esp",
             "g_call_in_sp")
-    if curr.is_call and curr.address in lifter.flag_import_sites:
-        # No hand-over left from earlier code may answer this call's.
-        return "g_call_sp = 0;"
+        return " ".join(x for x in (clear, stmt) if x) or None
+    if clear:
+        return clear
     if curr.is_ret and lifter.func_start in lifter.flag_exporters:
         n = 0
         if curr.operands and getattr(curr.operands[0], "type", None) == "imm":
