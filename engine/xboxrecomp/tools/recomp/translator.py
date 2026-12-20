@@ -2994,13 +2994,20 @@ class FunctionTranslator:
         # entry, a referenced address, or a switch arm.
         entered = {start} | (set(self.lifter.imm_code_refs) & set(preds)) | (
             set(switch_leaders) & set(preds))
-        dead = set()
-        while True:
-            more = {b for b, ps in preds.items()
-                    if b not in entered and b not in dead and not (ps - dead)}
-            if not more:
-                break
-            dead |= more
+        # Live is what a path from an entered block reaches; the rest is dead,
+        # a cycle no path enters (`L: je L`) included.
+        succs = {}
+        for b, ps in preds.items():
+            for p in ps:
+                succs.setdefault(p, set()).add(b)
+        live = set(entered & set(preds))
+        work = list(live)
+        while work:
+            for n in succs.get(work.pop(), ()):
+                if n not in live:
+                    live.add(n)
+                    work.append(n)
+        dead = set(preds) - live
         if dead:
             for b in preds:
                 preds[b] -= dead
