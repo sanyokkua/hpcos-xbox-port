@@ -151,9 +151,9 @@ The owner played about 10 minutes from a recording and a log. What was wrong, an
 1. **Saves did nothing.** A save scroll first tests the slot picked at New Game, `[0x51DF64]` (0x80EB0); at -1 ("started
    without the save option") it plays its animation and returns. New Game sets it (0x101CA5, after the free-space check
    `sub_00016D40`). The game systems' init `sub_0004ABF0` (from the game mode's init 0x34D00) sets it to -1; the owner's
-   game had saving off in Borgin & Burkes, after the Burrow's End Day. In play that reset now keeps the slot
-   (`HPCOS_KEEP_SLOT=0` off); every slot change is logged (`[save] slot`). Not yet confirmed at a scroll (a warp skips the
-   story, and the scroll does not appear). Retail has no save menu: autosave-free, scrolls only; "Continue" on the title
+   game had saving off in Borgin & Burkes, after the Burrow's End Day. 0.1.x then kept the slot through that reset in
+   play (`HPCOS_KEEP_SLOT`); **0.2.0 removed it** (section 6: the reset runs only at start-up on the Xbox; End Day keeps
+   the slot; the silent scroll matches the empty-stub bug of 3c). Retail has no save menu: autosave-free, scrolls only; "Continue" on the title
    appears once a save exists (bit 0x10 of `[0x547030]`).
 2. **The boot/load stall, found.** The loaders' file-cache callbacks (`[0x1BE8C8]` boot, `[0x436F2C]` level) published
    their next state, then released the request and stored its result (the file id). The release blocks on the cache's lock
@@ -684,7 +684,7 @@ Room. No level of its own for the cellar was found in the table (it is likely a 
 
 - **Played on the 0.2.0 build:** only the Burrow in scripted runs so far; the rest waits for the owner's play test.
 - **Owner checks still needed:** the Leaky Cauldron cellar door after a bean pick-up (the 0.1.x freeze; its cause is
-  lifted as real code now), saving with a scroll after the Burrow's End Day (`HPCOS_KEEP_SLOT`, section 6), vibration,
+  lifted as real code now), saving with a scroll after the Burrow's End Day (section 6), vibration,
   White / Black / L / R / Back in the controls table.
 - **Sound effects:** the APU's DSP runs no effect programs (no reverb); engine-wide.
 - **PAL disc:** not supported.
@@ -696,9 +696,12 @@ A Claude and a Codex reviewer read the tree and a 60-minute log separately; thei
   sites. Most are in alias copies that nothing enters; live ones include the C runtime's asin/acos (a branch on a flag
   set inside the called function) and a timer routine. Fixed in the lifter (section 3p): none left in live code; 23
   in alias entries kept for a possible pointer, each warned and logged if one ever runs.
-- **`HPCOS_KEEP_SLOT`** (on by default since 0.1.x): it restores the save slot the game's own init clears in play. It
-  answered an owner report (saving off after the Burrow's End Day) but was never confirmed at a scroll; it is re-tested
-  after the lifter fix.
+- **`HPCOS_KEEP_SLOT`** (on by default since 0.1.x) restored the save slot when the game-systems init (0x4ABF0) cleared
+  it in play. A read of the code (Codex, 2026-12-20) found that init only in the top-level game init (0x34D00, from
+  0x352B0 before the frame loop): no path reaches it in play, and End Day (script opcode 0x66, day advance 0x4D740 to
+  0x4ADB0) keeps the slot. The owner's "scroll does nothing" matches the 0.1.x empty stub at 0x4DD30 (the scroll's save
+  request, 3c), fixed before. The hook never acted (its logs show only `in play: 0`), so it was removed; the 14,227-step
+  replay is identical without it. A scroll after End Day is still on the owner's check list.
 - **Screen:** draws that only the wider view adds restore the fields the game's logic reads and the engine's random
   pair; the C runtime's `rand` is only logged. Identical over 14,227 steps in the Burrow; other levels in the play test.
 - **NV2A state the renderer ignores** (shade mode, point size, polygon mode, window clip, alpha kill, colour key):

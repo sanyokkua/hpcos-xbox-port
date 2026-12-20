@@ -201,9 +201,3 @@ int hpcos_save_log(void)
     return on;
 }
 
-int hpcos_keep_slot(void)
-{
-    static int on = -1;
-    if (on < 0) on = env_on("HPCOS_KEEP_SLOT", 1);
-    return on;
-}

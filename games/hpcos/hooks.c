@@ -279,24 +279,6 @@ void sub_00018570(void)
     if (hpcos_save_log()) fprintf(stderr, "[save] saves with other names: %d (from %08X)\n", (int)eax, ret);
 }
 
-/* The save slot (picked at New Game; -1: "started without the save option"; a save scroll does nothing then, 0x80EB0).
- * The game systems' init (0x4ABF0, from the game mode's init 0x34D00) sets it to -1 with the rest; in play it is kept
- * (an owner's game, after the Burrow's End Day, had saving off and its scrolls did nothing). HPCOS_KEEP_SLOT=0: the
- * title's way. */
-extern void sub_0004ABF0_gen(void);
-void sub_0004ABF0(void)
-{
-    uint32_t slot = MEM32(HPCOS_SAVE_SLOT), link = MEM32(HPCOS_HARRY_LINK);
-    int in_play = link && MEM32(link + 0xAC);
-    sub_0004ABF0_gen();
-    fprintf(stderr, "[save] game systems init: slot %d -> %d (in play: %d)\n", (int)slot, (int)MEM32(HPCOS_SAVE_SLOT),
-            in_play);
-    if (hpcos_keep_slot() && slot != 0xFFFFFFFFu && in_play) {
-        MEM32(HPCOS_SAVE_SLOT) = slot;
-        fprintf(stderr, "[save] slot %d kept\n", (int)slot);
-    }
-}
-
 /* ---- tweaks ------------------------------------------------------------------------------------------------------ */
 
 /* The movie player (cdecl: name, may-skip flag; the callers ignore the result). Skip Logo Movies (HPCOS_SKIP_LOGOS,

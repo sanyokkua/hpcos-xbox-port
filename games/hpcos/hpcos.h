@@ -19,7 +19,6 @@ unsigned hpcos_fc_wait_ms(void);
 int  hpcos_loader_order_on(void);
 void hpcos_loader_cb(uint32_t state_va, uint32_t state, uint32_t store_va, uint32_t clear_va);
 int  hpcos_save_log(void);
-int  hpcos_keep_slot(void);
 
 /* clock.c */
 void hpcos_level_state(uint32_t machine);
