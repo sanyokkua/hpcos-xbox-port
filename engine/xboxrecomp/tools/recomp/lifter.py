@@ -1524,6 +1524,12 @@ class Lifter:
         # Hand-overs that could not be written: (address, what).
         self.handoff_misses = []
         self.uses_eflag_vars = False
+        # Bodies lifted from their own bytes (the plan's), a join-marker state
+        # that could not give a hand-over its flags (the translator then
+        # materializes the joins), and the call whose flags a read would cross.
+        self.lifted_starts = set()
+        self.export_marker_miss = False
+        self._after_call = None
         self.label_db = label_db or {}
         self.abi_db = abi_db or {}
         self.xbe_data = xbe_data
@@ -4062,30 +4068,35 @@ def _edge_flag_stmt(setter, ops, bits):
     return " ".join(parts) + f" /* flags to the join: {setter} */"
 
 
-def call_flag_import(bits, fallback=None, set_cf=False):
+def call_flag_import(bits, fallback=None, set_cf=False, slot="g_call_sp",
+                     keep=""):
     """Statements loading the flags a call handed over into _e*f.
 
     They are taken only when the hand-over was written for exactly this
-    point: g_call_sp holds the stack pointer the writer meant (a callee's ret
-    lands at the caller's esp; a caller writes the esp the entry will have).
-    Otherwise -- a callee that preserves the flags, a hooked or replaced body,
-    a tail exit or a ret with no known flags -- each flag keeps `fallback`
-    (the caller's own flags from before the call, the old lift's reading;
-    '0' when there is none). Never an unwritten slot.
+    point: `slot` holds the stack pointer the writer meant (g_call_sp: a
+    callee's ret, for the caller's esp after it; g_call_in_sp: a caller, for
+    the entry's esp). Otherwise -- a callee that preserves the flags, a hooked
+    or replaced body, a tail exit or a ret with no known flags -- each flag
+    keeps `fallback` (the caller's own flags from before the call, the old
+    lift's reading; '0' when there is none). Never an unwritten slot. The
+    flags in `keep` are not handed over and keep `fallback` too.
     """
     fallback = fallback or {}
-    parts = ["int _hand = (g_call_sp == esp); g_call_sp = 0;"]
+    parts = [f"int _hand = ({slot} == esp); {slot} = 0;"]
     for b in bits:
         parts.append(f"{EFLAG_VARS[b]} = _hand ? {CALL_FLAG_VARS[b]}"
                      f" : (({fallback.get(b, '0')}) ? 1 : 0);")
+    for b in keep:
+        parts.append(f"{EFLAG_VARS[b]} = ({fallback[b]}) ? 1 : 0;")
     if set_cf and "C" in bits:
         parts.append("if (_hand) _cf = g_call_cf;")
     return "{ " + " ".join(parts) + " } /* flags handed across the call */"
 
 
-def _call_flag_export(lifter, insn, setter, ops, bits, what, sp):
-    """`g_call_zf = ...; g_call_sp = <sp>;` for the flags `bits` from the
-    state (setter, ops), or None.
+def _call_flag_export(lifter, insn, setter, ops, bits, what, sp,
+                      slot="g_call_sp"):
+    """`g_call_zf = ...; <slot> = <sp>;` for the flags `bits` from the state
+    (setter, ops), or None.
 
     All of them or none: a flag the state cannot give writes nothing (the
     reader then keeps its fallback), and lifter.handoff_misses records it for
@@ -4094,6 +4105,8 @@ def _call_flag_export(lifter, insn, setter, ops, bits, what, sp):
     exprs = flag_bit_exprs(setter, ops) if setter else {}
     missing = [b for b in bits if b not in exprs]
     if missing:
+        if setter and setter != EFLAGS_STATE:
+            lifter.export_marker_miss = True
         lifter.handoff_misses.append(
             (insn.address, f"{what}: no source for {''.join(missing)};"
                            " the reader keeps its fallback"))
@@ -4101,7 +4114,7 @@ def _call_flag_export(lifter, insn, setter, ops, bits, what, sp):
     if setter == EFLAGS_STATE:
         lifter.eflags_reads.update(bits)
     parts = [f"{CALL_FLAG_VARS[b]} = ({exprs[b]}) ? 1 : 0;" for b in bits]
-    return (" ".join(parts) + f" g_call_sp = {sp}; /* flags handed over: {what} */")
+    return (" ".join(parts) + f" {slot} = {sp}; /* flags handed over: {what} */")
 
 
 def _call_flag_handoff(lifter, curr, setter, ops):
@@ -4116,7 +4129,8 @@ def _call_flag_handoff(lifter, curr, setter, ops):
     if target in lifter.flag_in:
         return _call_flag_export(
             lifter, curr, setter, ops, lifter.flag_in[target],
-            f"0x{target:08X} reads them", "esp - 4" if curr.is_call else "esp")
+            f"0x{target:08X} reads them", "esp - 4" if curr.is_call else "esp",
+            "g_call_in_sp")
     if curr.is_call and target in lifter.flag_exporters:
         # No hand-over left from earlier code may answer this call's.
         return "g_call_sp = 0;"
@@ -4132,6 +4146,14 @@ def _call_flag_handoff(lifter, curr, setter, ops):
 
 def _note_flag_read(lifter, insn, setter, resolved):
     """Record what a flag consumer read: for the translator's join plan."""
+    if lifter._after_call is not None:
+        # A read the plan did not see (it reads the bodies linearly; this one
+        # is a recovered body): the flags stay the caller's, as before.
+        lifter.handoff_misses.append(
+            (insn.address, f"{insn.mnemonic} reads flags across the call to"
+                           f" 0x{lifter._after_call:08X}, which hands none over;"
+                           f" kept from before the call"))
+        lifter._after_call = None
     if setter == EFLAGS_STATE:
         lifter.eflags_reads.update(flags_read_by(insn.mnemonic))
     if not resolved:
@@ -4183,8 +4205,13 @@ def lift_basic_block(lifter, bb, flag_state=None, edge_bits=None):
         last_flag_setter = None
         last_flag_ops = []
 
+    lifter._after_call = None
     while i < len(insns):
         curr = insns[i]
+        if (lifter._after_call is not None
+                and curr.mnemonic not in _EFLAGS_PRESERVE
+                and not flags_read_by(curr.mnemonic)):
+            lifter._after_call = None       # the flags are set again
 
         # Try cmp/test + jcc pattern first (2-instruction match)
         match = try_match_cmp_jcc(insns, i, lifter=lifter)
@@ -4374,15 +4401,21 @@ def lift_basic_block(lifter, bb, flag_state=None, edge_bits=None):
             # A callee whose flags the caller reads hands them over at its
             # ret (CoS 0x12709F reads the ZF `call 0x129235` returns). Where
             # it did not write them for this call, the caller keeps its own
-            # flags from before the call, as the old lift did.
+            # flags from before the call, as the old lift did; so do the
+            # flags it does not hand over.
             bits = lifter.flag_exporters[curr.call_target]
             exprs = (flag_bit_exprs(last_flag_setter, last_flag_ops)
                      if last_flag_setter else {})
+            keep = "".join(b for b in "ZCSOP" if b in exprs and b not in bits)
             if last_flag_setter == EFLAGS_STATE:
-                lifter.eflags_reads.update(b for b in bits if b in exprs)
-            stmts.append(call_flag_import(bits, exprs, lifter.needs_cf))
+                lifter.eflags_reads.update(b for b in exprs)
+            stmts.append(call_flag_import(bits, exprs, lifter.needs_cf,
+                                          keep=keep))
             lifter.uses_eflag_vars = True
-            last_flag_setter, last_flag_ops = EFLAGS_STATE, tuple(bits)
+            last_flag_setter = EFLAGS_STATE
+            last_flag_ops = tuple(b for b in "ZCSOP" if b in bits or b in keep)
+        elif curr.is_call and curr.call_target in lifter.lifted_starts:
+            lifter._after_call = curr.call_target
         elif (curr.mnemonic in ("xadd", "lock xadd") and len(curr.operands) >= 2
                 and curr.operands[0].type == "mem"
                 and (_operand_width(curr.operands[0]) or 4) == 4):

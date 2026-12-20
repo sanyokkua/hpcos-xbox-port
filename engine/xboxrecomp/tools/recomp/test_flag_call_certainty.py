@@ -58,7 +58,7 @@ def _lift(funcs, manual=()):
 
 
 def _run(bodies, calls, extra_c=""):
-    """calls: [(start, eax, ecx, edx)]. Returns [(eax, ecx)] or None without a compiler."""
+    """calls: [(start, eax, ecx, edx[, esp])]. Returns [(eax, ecx)] or None without a compiler."""
     cc = shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
     if not cc:
         print("skipped: no C compiler")
@@ -66,18 +66,18 @@ def _run(bodies, calls, extra_c=""):
     src = ["#include \"recomp_types.h\"", "#include <stdio.h>",
            "RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp, g_seh_ebp;",
            "RECOMP_TLS int g_call_zf, g_call_cf, g_call_sf, g_call_of, g_call_pf;",
-           "RECOMP_TLS uint32_t g_call_sp;",
+           "RECOMP_TLS uint32_t g_call_sp, g_call_in_sp;",
            "volatile int g_gil_contended; void recomp_preempt(void) {}",
            "static uint8_t mem[0x2000]; ptrdiff_t g_xbox_mem_offset;", extra_c]
     src += [f"void sub_{s:08X}(void);" for s in sorted(bodies)]
     src += list(bodies.values())
-    src.append("static void run(void (*fn)(void), uint32_t a, uint32_t c, uint32_t d) {"
+    src.append("static void run(void (*fn)(void), uint32_t a, uint32_t c, uint32_t d, uint32_t sp) {"
                " g_eax = a; g_ecx = c; g_edx = d;"
-               " g_xbox_mem_offset = (ptrdiff_t)(uintptr_t)mem; g_esp = 0x1F00; fn();"
+               " g_xbox_mem_offset = (ptrdiff_t)(uintptr_t)mem; g_esp = sp; fn();"
                " printf(\"%u %u\\n\", g_eax, g_ecx); }")
     src.append("int main(void) {")
-    for s, a, c, d in calls:
-        src.append(f" run(sub_{s:08X}, {a}u, {c}u, {d}u);")
+    for s, a, c, d, *sp in calls:
+        src.append(f" run(sub_{s:08X}, {a}u, {c}u, {d}u, {sp[0] if sp else 0x1F00}u);")
     src.append(" return 0; }")
     with tempfile.TemporaryDirectory() as tmp:
         c_path, exe = os.path.join(tmp, "t.c"), os.path.join(tmp, "t")
@@ -243,3 +243,90 @@ def test_16bit_adc_carries_at_bit_16():
         of = ((~(dd ^ 0xFFFF)) & (dd ^ res)) >> 15 & 1
         want.append(((a & 0xFFFF0000) | res, of))
     assert got == want, (got, want)
+
+
+def test_overflow_export_after_shl_compiles():
+    # A: call F; jo t; xor ecx,ecx; ret; t: mov ecx,1; ret | F: shl eax,1; ret
+    f = BASE + 0x40
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7003" "31c9" "c3" "b901000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("d1e0c3")})
+    vals = (0, 0x40000000, 0x80000000, 0xC0000000)
+    got = _run(bodies, [(BASE, v, 7, 0) for v in vals])
+    if got is not None and not any("no source for O" in w for w in t.flag_join_warnings):
+        assert [c for _, c in got] == [((v >> 31) ^ (v >> 30)) & 1 for v in vals], got
+
+
+def test_callers_reading_different_flags_compile_and_run():
+    # B1: add eax,1; call F; je t; xor eax,eax; ret; t: mov eax,1; ret
+    # B2: call F; jb t; xor eax,eax; ret; t: mov eax,1; ret     F: cmp eax,5; ret
+    f, b2 = BASE + 0x40, BASE + 0x20
+    b1 = bytes.fromhex("83c001") + _rel(0xE8, BASE + 3, f) + bytes.fromhex(
+        "7403" "31c0" "c3" "b801000000" "c3")
+    bb2 = _rel(0xE8, b2, f) + bytes.fromhex("7203" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: b1, 0x20: bb2, 0x40: bytes.fromhex("83f805c3")})
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (4, 5, 6)] + [(b2, v, 0, 0) for v in (4, 5, 6)])
+    if got is not None:
+        assert [x for x, _ in got] == [1, 0, 0, 1, 0, 0], got
+
+
+def test_entry_never_takes_a_return_hand_over():
+    # G (cmp eax,5; ret) hands ZF to X (call G; je); E (reads ZF) is called by
+    # B (cmp eax,1; call E). G run at esp S leaves g_call_sp = S+4; E entered at
+    # S+4 with no hand-over for it must not read G's flags.
+    g, x, e, b = BASE + 0x40, BASE + 0x60, BASE + 0x80, BASE
+    xb = _rel(0xE8, x, g) + bytes.fromhex("7403" "31c0" "c3" "b802000000" "c3")
+    bb = bytes.fromhex("83f801") + _rel(0xE8, b + 3, e) + bytes.fromhex("c3")
+    t, bodies = _lift({0: bb, 0x40: bytes.fromhex("83f805c3"), 0x60: xb, 0x80: G_READS_ZF})
+    assert "g_call_in_sp == esp" in bodies[e], bodies[e]
+    got = _run(bodies, [(g, 5, 0, 0, 0x1F00), (e, 9, 0, 0, 0x1F04)])
+    if got is not None:
+        assert got[1][0] == 0, got
+
+
+def test_preserving_call_keeps_flags_read_behind_a_jump():
+    # A: cmp eax,1; call F; jmp L; L: jb t; xor eax,eax; ret; t: mov eax,1; ret
+    # X: call F; je u; ...  (makes F a ZF exporter)       F: nop; ret
+    f, x = BASE + 0x40, BASE + 0x60
+    a = (bytes.fromhex("83f801") + _rel(0xE8, BASE + 3, f)
+         + bytes.fromhex("eb00" "7203" "31c0" "c3" "b801000000" "c3"))
+    xb = _rel(0xE8, x, f) + bytes.fromhex("7403" "31c0" "c3" "b802000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("90c3"), 0x60: xb})
+    assert all("if (_flags" not in b for b in bodies.values()), bodies
+    got = _run(bodies, [(BASE, v, 0, 0) for v in (0, 1, 2)])
+    if got is not None:
+        assert [x for x, _ in got] == [1, 0, 0], got
+
+
+# G: push edx; jo t; xor eax,eax; pop edx; ret; t: mov eax,1; pop edx; ret
+G_READS_OF = bytes.fromhex("52" "7004" "31c0" "5a" "c3" "b801000000" "5a" "c3")
+
+
+def test_fall_through_join_of_add_and_sub_hands_over_overflow():
+    # F: test eax,eax; je L; add ecx,1; jmp M; L: sub ecx,1; M: nop; (into G)
+    f = bytes.fromhex("85c0" "7405" "83c101" "eb03" "83e901" "90")
+    t, bodies = _lift({0: f, len(f): G_READS_OF})
+    assert all("if (_flags" not in b for b in bodies.values()), bodies
+    assert not any("no source" in w for w in t.flag_join_warnings), t.flag_join_warnings
+    cases = [(1, 0x7FFFFFFF), (1, 5), (0, 0x80000000), (0, 5)]
+    got = _run(bodies, [(BASE, a, c, 0) for a, c in cases])
+    if got is not None:
+        assert [x for x, _ in got] == [1, 0, 1, 0], got
+
+
+def test_jecxz_into_an_entry_warns():
+    # A: jecxz E; ret | B: cmp eax,1; call E; ret | E reads ZF
+    e, b = BASE + 0x40, BASE + 0x20
+    a = bytes([0xE3, (e - (BASE + 2)) & 0xFF]) + b"\xc3"
+    bb = bytes.fromhex("83f801") + _rel(0xE8, b + 3, e) + bytes.fromhex("c3")
+    t, _ = _lift({0: a, 0x20: bb, 0x40: G_READS_ZF})
+    assert any("jecxz enters" in w for w in t.flag_join_warnings), t.flag_join_warnings
+
+
+def test_flag_preserving_tail_target_warns():
+    # A: call F; je .. | F: cmp eax,3; jmp G | G: nop; ret -- G's ret has no
+    # flag state, so nothing is handed over: a warning, never a stale value.
+    f, g = BASE + 0x40, BASE + 0x50
+    a = _rel(0xE8, BASE, f) + bytes.fromhex("7403" "31c0" "c3" "b801000000" "c3")
+    t, bodies = _lift({0: a, 0x40: bytes.fromhex("83f803") + _rel(0xE9, f + 3, g),
+                       0x50: bytes.fromhex("90c3")})
+    assert any("no source for Z" in w for w in t.flag_join_warnings), t.flag_join_warnings

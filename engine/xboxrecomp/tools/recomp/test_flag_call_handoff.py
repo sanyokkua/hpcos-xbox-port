@@ -82,7 +82,7 @@ def test_caller_with_its_own_flags_writes_them_before_the_call():
     t, db = _translator()
     k = _lift(t, db, BASE + 0x80)
     before_call = k.split("sub_00010040")[0]
-    assert "g_call_zf = (" in before_call and "g_call_sp = esp - 4;" in before_call, k
+    assert "g_call_zf = (" in before_call and "g_call_in_sp = esp - 4;" in before_call, k
 
 
 def test_no_warning_when_every_path_is_handed_over():
@@ -137,7 +137,7 @@ def test_handoff_runs_like_the_x86_code():
                 os.environ[k] = v
     src = ["#include \"recomp_types.h\"", "#include <stdio.h>",
            "RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp, g_seh_ebp;",
-           "RECOMP_TLS int g_call_zf, g_call_cf, g_call_sf, g_call_of, g_call_pf; RECOMP_TLS uint32_t g_call_sp;",
+           "RECOMP_TLS int g_call_zf, g_call_cf, g_call_sf, g_call_of, g_call_pf; RECOMP_TLS uint32_t g_call_sp, g_call_in_sp;",
            "volatile int g_gil_contended; void recomp_preempt(void) {}",
            "static uint8_t mem[0x2000]; ptrdiff_t g_xbox_mem_offset;"]
     src += [f"void sub_{s:08X}(void);" for s in sorted(db)]
