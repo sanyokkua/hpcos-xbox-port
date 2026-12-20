@@ -2258,8 +2258,8 @@ class Lifter:
               else "~(_d ^ _s) & (_d ^ (uint32_t)_t)")
         # Both inputs at the operand's width: a sign-extended immediate
         # (`adc ax, -1` is 0xFFFFFFFF here) put a carry into bit 16.
-        mask = {8: "0xFFu", 16: "0xFFFFu"}.get(w, "0xFFFFFFFFu")
-        return ("{ uint32_t _d = (uint32_t)(%s) & %s, _s = (uint32_t)(%s) & %s;"
+        mask = {8: " & 0xFFu", 16: " & 0xFFFFu"}.get(w, "")
+        return ("{ uint32_t _d = (uint32_t)(%s)%s, _s = (uint32_t)(%s)%s;"
                 " uint64_t _t = (uint64_t)_d %s (uint64_t)_s %s (uint64_t)_cf;"
                 " _cf = (int)((_t >> %d) & 1); _fb = ((%s) >> %d) & 1; %s }  /* %s */"
                 % (dst, mask, src, mask, sign, sign, w, of, w - 1,
