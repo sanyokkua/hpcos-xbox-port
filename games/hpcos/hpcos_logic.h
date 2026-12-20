@@ -225,6 +225,20 @@ static inline uint16_t hpcos_cut_read(HpcosCutSkip *k, const HpcosCutState *s, i
     return (uint16_t)(buttons & ~k->held);
 }
 
+/* The file-cache callbacks a fast-forward pass waits for (tweaks.c): the boot and level loaders' callbacks (hooks.c,
+ * each sets its loader's next state) and the stream reader's chunk callback 0x1136C0 (it queues the next 8 KB chunk
+ * until the stream is read). */
+static inline int hpcos_fc_tracked_cb(uint32_t cb)
+{
+    static const uint32_t k[] = { 0x163E0u, 0x16410u, 0x16440u, 0x16460u, 0x16490u, 0x164C0u, 0x164E0u, 0x16510u,
+                                  0x16530u, 0x16550u, 0x16570u, 0x165A0u, 0x1136C0u };
+    unsigned i;
+    for (i = 0; i < sizeof k / sizeof k[0]; i++)
+        if (cb == k[i])
+            return 1;
+    return 0;
+}
+
 /* While it runs: present this pass? The first one, then one every HPCOS_CUT_PRESENT_US. */
 static inline int hpcos_cut_present(unsigned long pass, uint64_t us_since_present)
 {

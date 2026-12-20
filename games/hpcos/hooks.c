@@ -170,7 +170,7 @@ void sub_00112E20(void)
     uint32_t ret = MEM32(esp), h = MEM32(esp + 4), cb = MEM32(esp + 8);
     sub_00112E20_gen();
     if (hpcos_fc_trace()) fprintf(stderr, "[fc] t%ld hook(%08X,%08X) from %08X -> %08X\n", sl_race_steps(), h, cb, ret, eax);
-    hpcos_fc_hooked();
+    hpcos_fc_hooked(cb);
 }
 
 extern void sub_00114EB0_gen(void);   /* called at the top of the worker's loop (return 0x1125DE), before its lock */
@@ -213,7 +213,17 @@ void sub_001129D0(void)
     FC_POLL_TRACE("status");
 }
 extern void sub_00112BA0_gen(void);
-void sub_00112BA0(void) { uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4); hpcos_fc_moves_on(); sub_00112BA0_gen(); FC_POLL_TRACE("release"); }
+void sub_00112BA0(void)
+{
+    uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4);
+    hpcos_fc_moves_on();
+    sub_00112BA0_gen();
+    FC_POLL_TRACE("release");
+}
+/* The stream reader's chunk callback (cdecl, on the worker): releases its chunk and queues and hooks the next one
+ * until the stream is read. Counted out after it returns, so the count holds while it chains (filecache.c). */
+extern void sub_001136C0_gen(void);
+void sub_001136C0(void) { sub_001136C0_gen(); hpcos_fc_chunk_done(); }
 extern void sub_001138B0_gen(void);
 void sub_001138B0(void)
 {

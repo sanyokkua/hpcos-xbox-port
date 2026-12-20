@@ -21,10 +21,15 @@
  * Loader callbacks: the boot loader's and the level loader's file-cache callbacks (cb(id, status, value), cdecl, on the
  * worker thread) published the loader's next state first, then released the request (0x112BA0, which blocks on the
  * cache's lock) and stored its result. The main thread saw the new state, read the previous file's id and seeked a
- * closed file (a stall at boot, about 1 in 15-30). Same work, state last. HPCOS_LOADER_ORDER=0: the title's order. */
+ * closed file (a stall at boot, about 1 in 15-30). Same work, state last. HPCOS_LOADER_ORDER=0: the title's order.
+ *
+ * Callbacks out: the loaders' and the stream reader's callbacks hooked and not yet called (hpcos_fc_pending), for
+ * Skip Cutscenes' passes (tweaks.c). HPCOS_FC_DELAY_US=<n> (proof switch): the worker waits n us at the top of its
+ * loop, a slow disk. */
 #define RECOMP_GENERATED_CODE 1
 #include "recomp_funcs.h"
 #include "hpcos.h"
+#include "hpcos_logic.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,10 +92,34 @@ void hpcos_fc_request_alloc(void)
     }
 }
 
-void hpcos_fc_hooked(void)
+/* Callbacks hooked and not yet called, of the loaders and the stream reader (hpcos_logic.h hpcos_fc_tracked_cb): a
+ * Skip Cutscenes pass waits until they are in (tweaks.c). A callback the hook calls at once (its read was done)
+ * decrements first: the count only goes back to 0. */
+static int g_pending;
+
+void hpcos_fc_hooked(uint32_t cb)
 {
     if (g_owner == thread_number())
         __atomic_store_n(&g_owner, 0, __ATOMIC_RELEASE);
+    if (hpcos_fc_tracked_cb(cb))
+        __atomic_add_fetch(&g_pending, 1, __ATOMIC_ACQ_REL);
+}
+
+void hpcos_fc_chunk_done(void)
+{
+    static int said;
+    if (__atomic_sub_fetch(&g_pending, 1, __ATOMIC_ACQ_REL) < -1 && !said++)   /* -1 only while a hook runs it at once */
+        fprintf(stderr, "[fc] more file-cache callbacks than hooks seen: the skip's load wait is off by one\n");
+}
+
+int hpcos_fc_pending(void)
+{
+    return __atomic_load_n(&g_pending, __ATOMIC_ACQUIRE);
+}
+
+void hpcos_fc_pending_reset(void)
+{
+    __atomic_store_n(&g_pending, 0, __ATOMIC_RELEASE);
 }
 
 void hpcos_fc_moves_on(void)
@@ -104,6 +133,13 @@ void hpcos_fc_moves_on(void)
 void hpcos_fc_worker_top(void)
 {
     int me, owner;
+    static long delay_us = -1;
+    if (delay_us < 0) { const char *e = getenv("HPCOS_FC_DELAY_US"); delay_us = e ? atol(e) : 0; }
+    if (delay_us > 0) {             /* proof switch: a slow disk (each request waits) */
+        int depth = xbox_gil_suspend();
+        usleep((useconds_t)delay_us);
+        xbox_gil_resume(depth);
+    }
     if (!hold_on()) return;
     me = thread_number();
     t_is_worker = 1;
@@ -184,6 +220,7 @@ static uint32_t release_request(uint32_t id)
 
 void hpcos_loader_cb(uint32_t state_va, uint32_t state, uint32_t store_va, uint32_t clear_va)
 {
+    hpcos_fc_chunk_done();   /* a tracked callback came (hpcos_fc_hooked) */
     if (MEM32(esp + 8) == 1u) {             /* status 1: done */
         uint32_t r = release_request(MEM32(esp + 4));
         if (store_va) MEM32(store_va) = r;

@@ -140,6 +140,10 @@ int main(void)
     }
 
     /* while it runs, a picture now and then: the first pass, then every HPCOS_CUT_PRESENT_US of wall time */
+    /* Skip Cutscenes' loads: the loaders' callbacks and the stream reader's chunk callback are waited for */
+    CHECK(hpcos_fc_tracked_cb(0x000163E0u) && hpcos_fc_tracked_cb(0x000164C0u) && hpcos_fc_tracked_cb(0x000165A0u));
+    CHECK(hpcos_fc_tracked_cb(0x001136C0u));
+    CHECK(!hpcos_fc_tracked_cb(0x0012F5F0u) && !hpcos_fc_tracked_cb(0x000163E1u) && !hpcos_fc_tracked_cb(0));
     CHECK(hpcos_cut_present(0, 0));
     CHECK(!hpcos_cut_present(1, 1000));
     CHECK(!hpcos_cut_present(5, HPCOS_CUT_PRESENT_US - 1));
