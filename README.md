@@ -164,22 +164,30 @@ If something breaks, the log (Other > Logs) says where; please attach it to an i
 
 ## Screenshots
 
+From the owner's play test of 0.2.0 on an M1 Pro (2026-12-20), Picture: Screen, 60 fps (the counter in the corner).
+
 | | |
 |---|---|
-| ![The main menu](docs/screenshots/main-menu.webp) | ![The intro movie](docs/screenshots/intro-movie.webp) |
-| The main menu | The intro movie |
-| ![Ron and Harry in the flying car](docs/screenshots/burrow-arrival.webp) | ![Free play in the Burrow's garden](docs/screenshots/burrow-garden.webp) |
-| The Burrow cutscene: Ron and Harry in the flying car | Free play at the Burrow |
-| ![Diagon Alley](docs/screenshots/diagon-alley.webp) | ![The Leaky Cauldron](docs/screenshots/leaky-cauldron.webp) |
-| Diagon Alley | The Leaky Cauldron, with Hagrid at the bar |
-| ![Hogwarts at night](docs/screenshots/hogwarts-exterior.webp) | ![The Grand Staircase](docs/screenshots/grand-staircase.webp) |
-| Hogwarts at night, Ron at the door | The Grand Staircase |
-| ![The Gryffindor dormitory](docs/screenshots/gryffindor-dormitory.webp) | ![The pause menu and the game's Options](docs/screenshots/pause-options.webp) |
-| The Gryffindor dormitory | The pause menu and the game's Options |
-| ![The settings menu, Tweaks page](docs/screenshots/settings-tweaks.webp) | |
-| The settings menu: Tweaks | |
-
-Taken with version 0.1.4 on an M1 Pro, in a window, at the game's 4:3 shape (Picture 4:3 in 0.2.0).
+| ![Fred, George and Ron at the Burrow (a cutscene)](docs/screenshots/burrow-cutscene.webp) | ![De-gnoming the Burrow's garden at sunset](docs/screenshots/burrow-gnomes.webp) |
+| Fred, George and Ron at the Burrow (a cutscene) | De-gnoming the Burrow's garden at sunset |
+| ![Spell practice in the Burrow's barn](docs/screenshots/burrow-barn.webp) | ![Diagon Alley](docs/screenshots/diagon-alley.webp) |
+| Spell practice in the Burrow's barn | Diagon Alley |
+| ![Flourish & Blotts](docs/screenshots/flourish-blotts.webp) | ![Collecting Bertie Bott's beans in a cellar](docs/screenshots/leaky-cellar.webp) |
+| Flourish & Blotts | Collecting Bertie Bott's beans in a cellar |
+| ![A shop in Diagon Alley](docs/screenshots/apothecary.webp) | ![Gambol & Japes](docs/screenshots/shop-counter.webp) |
+| A shop in Diagon Alley | Gambol & Japes |
+| ![The forest by night](docs/screenshots/forest-mushrooms.webp) | ![Rescuing Ron in the forest (a cutscene)](docs/screenshots/forest-ron.webp) |
+| The forest by night | Rescuing Ron in the forest (a cutscene) |
+| ![Ron and Harry at Hogwarts (a cutscene)](docs/screenshots/hogwarts-door.webp) | ![Hogwarts' entrance hall](docs/screenshots/hogwarts-hall.webp) |
+| Ron and Harry at Hogwarts (a cutscene) | Hogwarts' entrance hall |
+| ![The flying lesson](docs/screenshots/flying-lesson.webp) | ![Flying through the rings](docs/screenshots/flying-rings.webp) |
+| The flying lesson | Flying through the rings |
+| ![The game's own pause, opened from the settings menu](docs/screenshots/game-paused.webp) | ![The intro movie](docs/screenshots/intro-movie.webp) |
+| The game's own pause, opened from the settings menu | The intro movie |
+| ![The settings menu: Graphics](docs/screenshots/settings-graphics.webp) | ![Controls: the pad, the keys, what each button does](docs/screenshots/settings-controls.webp) |
+| The settings menu: Graphics | Controls: the pad, the keys, what each button does |
+| ![Tweaks: Skip Logo Movies and Skip Cutscenes](docs/screenshots/settings-tweaks.webp) | ![The main menu](docs/screenshots/main-menu.webp) |
+| Tweaks: Skip Logo Movies and Skip Cutscenes | The main menu |
 
 ## How it works
 
