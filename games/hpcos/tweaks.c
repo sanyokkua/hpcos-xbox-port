@@ -45,9 +45,11 @@ extern volatile int nv2a_pb_skip_draws;
 void mcpx_apu_ff_start(void);                /* apu/apu.h */
 void mcpx_apu_ff_advance(int64_t us);
 int64_t mcpx_apu_ff_behind_us(void);
+int mcpx_apu_ff_ready(void);
 void mcpx_apu_ff_stop(void);
 extern int xbox_gil_suspend(void);
 extern void xbox_gil_resume(int depth);
+extern long xbox_cs_held(void);
 
 #define CAMERA_MODE  0x0050C2E4u
 #define CONTROL      0x005302A4u
@@ -94,6 +96,8 @@ static int skip_on(void)
     return hpcos_skip_cutscenes;
 }
 
+static void late(const char *what, long n);
+
 static HpcosCutSkip s_k;
 static int s_choice;                 /* a choice prompt's handler ran since the last read */
 static int s_read;                   /* pad 1 was read in this poll */
@@ -117,7 +121,17 @@ static void state(HpcosCutState *s)
 
 static void started(void)
 {
+    uint64_t t0 = now_us();
+    int depth;
     mcpx_apu_ff_start();
+    depth = xbox_gil_suspend();
+    while (!mcpx_apu_ff_ready() && now_us() - t0 < 100000u) {   /* its blocks on our clock before the first pass */
+        struct timespec d = { 0, 50000L };
+        nanosleep(&d, NULL);
+    }
+    xbox_gil_resume(depth);
+    if (!mcpx_apu_ff_ready())
+        late("the APU's start", 0);
     s_passes = 0;
     s_t0 = now_us();
     s_shown = 0;
@@ -245,7 +259,7 @@ void hpcos_cuts_pass_end(int hidden)
 {
     static uint64_t last;
     uint64_t t = now_us(), t0 = t;
-    int loading = s_loading, depth;
+    int loading = s_loading, loaders, depth;
     s_loading = 0;
     if (!s_k.ff) {
         last = t;
@@ -255,9 +269,14 @@ void hpcos_cuts_pass_end(int hidden)
         fprintf(stderr, "[cutscene] pass: world step %u, %s, read not done %d, loaders %u/%u, callbacks out %d, %llu us,"
                 " APU %lld us behind\n", MEM32(WORLD_STEPS), hidden ? "hidden" : "shown", loading, MEM32(BOOT_LOADER),
                 MEM32(LEVEL_LOADER), hpcos_fc_pending(), (unsigned long long)(t - last), (long long)mcpx_apu_ff_behind_us());
+    loaders = MEM32(BOOT_LOADER) != BOOT_LOADER_IDLE || MEM32(LEVEL_LOADER) != 0u;   /* read under the guest lock */
+    if (xbox_cs_held() > 0) {        /* a guest lock the worker may need: no waits (not seen at Swap) */
+        late("its waits (a guest lock held)", xbox_cs_held());
+        last = now_us();
+        return;
+    }
     depth = xbox_gil_suspend();
-    if (hidden && (loading || MEM32(BOOT_LOADER) != BOOT_LOADER_IDLE || MEM32(LEVEL_LOADER) != 0u) &&
-        t - last < PASS_US) {
+    if (hidden && (loading || loaders) && t - last < PASS_US) {
         struct timespec d = { 0, (long)(PASS_US - (t - last)) * 1000L };
         nanosleep(&d, NULL);
     }

@@ -449,6 +449,11 @@ int64_t mcpx_apu_ff_behind_us(void)
     return now ? now - atomic_load(&g_ff_done_us) : 0;
 }
 
+int mcpx_apu_ff_ready(void)
+{
+    return !atomic_load(&g_ff_align) && mcpx_apu_ff_behind_us() < 0;
+}
+
 void mcpx_apu_ff_stop(void)
 {
     atomic_store(&g_ff_now_us, 0);

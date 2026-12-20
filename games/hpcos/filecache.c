@@ -93,23 +93,29 @@ void hpcos_fc_request_alloc(void)
 }
 
 /* Callbacks hooked and not yet called, of the loaders and the stream reader (hpcos_logic.h hpcos_fc_tracked_cb): a
- * Skip Cutscenes pass waits until they are in (tweaks.c). A callback the hook calls at once (its read was done)
- * decrements first: the count only goes back to 0. */
+ * Skip Cutscenes pass waits until they are in (tweaks.c). Counted out before the hook (which calls the callback at
+ * once when its read is done) and in after the callback returned, its loader state written (hooks.c); the stream
+ * reader's chunk callback hooks the next chunk inside, so the count holds while it chains. Never below 0: after a
+ * reset (a callback that never came) a late one is not taken from the next. */
 static int g_pending;
 
-void hpcos_fc_hooked(uint32_t cb)
+void hpcos_fc_hooked(void)
 {
     if (g_owner == thread_number())
         __atomic_store_n(&g_owner, 0, __ATOMIC_RELEASE);
+}
+
+void hpcos_fc_callback_out(uint32_t cb)
+{
     if (hpcos_fc_tracked_cb(cb))
         __atomic_add_fetch(&g_pending, 1, __ATOMIC_ACQ_REL);
 }
 
-void hpcos_fc_chunk_done(void)
+void hpcos_fc_callback_in(void)
 {
-    static int said;
-    if (__atomic_sub_fetch(&g_pending, 1, __ATOMIC_ACQ_REL) < -1 && !said++)   /* -1 only while a hook runs it at once */
-        fprintf(stderr, "[fc] more file-cache callbacks than hooks seen: the skip's load wait is off by one\n");
+    int n = __atomic_load_n(&g_pending, __ATOMIC_ACQUIRE);
+    while (n > 0 && !__atomic_compare_exchange_n(&g_pending, &n, n - 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        ;
 }
 
 int hpcos_fc_pending(void)
@@ -220,7 +226,6 @@ static uint32_t release_request(uint32_t id)
 
 void hpcos_loader_cb(uint32_t state_va, uint32_t state, uint32_t store_va, uint32_t clear_va)
 {
-    hpcos_fc_chunk_done();   /* a tracked callback came (hpcos_fc_hooked) */
     if (MEM32(esp + 8) == 1u) {             /* status 1: done */
         uint32_t r = release_request(MEM32(esp + 4));
         if (store_va) MEM32(store_va) = r;

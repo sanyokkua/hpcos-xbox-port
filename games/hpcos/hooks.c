@@ -168,9 +168,10 @@ extern void sub_00112E20_gen(void);   /* hook a callback to a request */
 void sub_00112E20(void)
 {
     uint32_t ret = MEM32(esp), h = MEM32(esp + 4), cb = MEM32(esp + 8);
+    hpcos_fc_callback_out(cb);       /* before: the hook calls the callback at once when the read is done */
     sub_00112E20_gen();
     if (hpcos_fc_trace()) fprintf(stderr, "[fc] t%ld hook(%08X,%08X) from %08X -> %08X\n", sl_race_steps(), h, cb, ret, eax);
-    hpcos_fc_hooked(cb);
+    hpcos_fc_hooked();
 }
 
 extern void sub_00114EB0_gen(void);   /* called at the top of the worker's loop (return 0x1125DE), before its lock */
@@ -223,7 +224,7 @@ void sub_00112BA0(void)
 /* The stream reader's chunk callback (cdecl, on the worker): releases its chunk and queues and hooks the next one
  * until the stream is read. Counted out after it returns, so the count holds while it chains (filecache.c). */
 extern void sub_001136C0_gen(void);
-void sub_001136C0(void) { sub_001136C0_gen(); hpcos_fc_chunk_done(); }
+void sub_001136C0(void) { sub_001136C0_gen(); hpcos_fc_callback_in(); }
 extern void sub_001138B0_gen(void);
 void sub_001138B0(void)
 {
@@ -237,31 +238,31 @@ void sub_001138B0(void)
 
 /* The loaders' callbacks: every callback of this shape in the title (a scan for cmp [esp+8],1 / mov [state],n / call
  * 0x112BA0): the boot loader's state [0x1BE8C8] and the level loader's [0x436F2C]. Written out one by one: the lifter
- * finds overrides by their definitions. */
+ * finds overrides by their definitions. Each counts its callback in after it ran (filecache.c hpcos_fc_pending). */
 extern void sub_000163E0_gen(void);
-void sub_000163E0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 4, 0, 0x00436F60u); else sub_000163E0_gen(); }
+void sub_000163E0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 4, 0, 0x00436F60u); else sub_000163E0_gen(); hpcos_fc_callback_in(); }
 extern void sub_00016410_gen(void);
-void sub_00016410(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 1, 0x00436F40u, 0); else sub_00016410_gen(); }
+void sub_00016410(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 1, 0x00436F40u, 0); else sub_00016410_gen(); hpcos_fc_callback_in(); }
 extern void sub_00016440_gen(void);
-void sub_00016440(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 5, 0, 0); else sub_00016440_gen(); }
+void sub_00016440(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 5, 0, 0); else sub_00016440_gen(); hpcos_fc_callback_in(); }
 extern void sub_00016460_gen(void);
-void sub_00016460(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 9, 0, 0x00436F60u); else sub_00016460_gen(); }
+void sub_00016460(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 9, 0, 0x00436F60u); else sub_00016460_gen(); hpcos_fc_callback_in(); }
 extern void sub_00016490_gen(void);
-void sub_00016490(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 7, 0x00436F44u, 0); else sub_00016490_gen(); }
+void sub_00016490(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 7, 0x00436F44u, 0); else sub_00016490_gen(); hpcos_fc_callback_in(); }
 extern void sub_000164C0_gen(void);
-void sub_000164C0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 8, 0, 0); else sub_000164C0_gen(); }
+void sub_000164C0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 8, 0, 0); else sub_000164C0_gen(); hpcos_fc_callback_in(); }
 extern void sub_000164E0_gen(void);
-void sub_000164E0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 12, 0x00436F58u, 0); else sub_000164E0_gen(); }
+void sub_000164E0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 12, 0x00436F58u, 0); else sub_000164E0_gen(); hpcos_fc_callback_in(); }
 extern void sub_00016510_gen(void);
-void sub_00016510(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 15, 0, 0); else sub_00016510_gen(); }
+void sub_00016510(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 15, 0, 0); else sub_00016510_gen(); hpcos_fc_callback_in(); }
 extern void sub_00016530_gen(void);
-void sub_00016530(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 20, 0, 0); else sub_00016530_gen(); }
+void sub_00016530(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 20, 0, 0); else sub_00016530_gen(); hpcos_fc_callback_in(); }
 extern void sub_00016550_gen(void);
-void sub_00016550(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 19, 0, 0); else sub_00016550_gen(); }
+void sub_00016550(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 19, 0, 0); else sub_00016550_gen(); hpcos_fc_callback_in(); }
 extern void sub_00016570_gen(void);
-void sub_00016570(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 17, 0x00436F5Cu, 0); else sub_00016570_gen(); }
+void sub_00016570(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 17, 0x00436F5Cu, 0); else sub_00016570_gen(); hpcos_fc_callback_in(); }
 extern void sub_000165A0_gen(void);
-void sub_000165A0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 18, 0, 0); else sub_000165A0_gen(); }
+void sub_000165A0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 18, 0, 0); else sub_000165A0_gen(); hpcos_fc_callback_in(); }
 
 /* ---- saves ------------------------------------------------------------------------------------------------------- */
 
