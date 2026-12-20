@@ -2256,10 +2256,13 @@ class Lifter:
         # when the inputs differ in sign and the result took the source's.
         of = ("(_d ^ _s) & (_d ^ (uint32_t)_t)" if sign == "-"
               else "~(_d ^ _s) & (_d ^ (uint32_t)_t)")
-        return ("{ uint32_t _d = (uint32_t)(%s), _s = (uint32_t)(%s);"
+        # Both inputs at the operand's width: a sign-extended immediate
+        # (`adc ax, -1` is 0xFFFFFFFF here) put a carry into bit 16.
+        mask = {8: "0xFFu", 16: "0xFFFFu"}.get(w, "0xFFFFFFFFu")
+        return ("{ uint32_t _d = (uint32_t)(%s) & %s, _s = (uint32_t)(%s) & %s;"
                 " uint64_t _t = (uint64_t)_d %s (uint64_t)_s %s (uint64_t)_cf;"
                 " _cf = (int)((_t >> %d) & 1); _fb = ((%s) >> %d) & 1; %s }  /* %s */"
-                % (dst, src, sign, sign, w, of, w - 1,
+                % (dst, mask, src, mask, sign, sign, w, of, w - 1,
                    _fmt_operand_write(ops[0], "(uint32_t)_t"), m))
 
     def _lift_adc(self, insn, ops):
