@@ -979,6 +979,8 @@ def _make_condition(jcc, flag_setter, flag_ops):
         return None
 
     # ── adc/sbb: result-based (like add/sub but with carry) ──
+    # OF is computed next to the write into _fb (see Lifter._lift_sbb), so
+    # the signed orders of a 64-bit compare (`sub lo; sbb hi; jl`) are exact.
     if flag_setter in ("adc", "sbb"):
         if jcc in ("je", "jz"):
             return f"({lhs} == 0)", desc
@@ -988,6 +990,19 @@ def _make_condition(jcc, flag_setter, flag_ops):
             return f"({slhs} < 0)", desc
         if jcc == "jns":
             return f"({slhs} >= 0)", desc
+        less = f"(({slhs} < 0) != (_fb != 0))"
+        if jcc == "jo":
+            return "(_fb != 0)", desc
+        if jcc == "jno":
+            return "(_fb == 0)", desc
+        if jcc in ("jl", "jnge"):
+            return less, desc
+        if jcc in ("jge", "jnl"):
+            return f"(!{less})", desc
+        if jcc in ("jle", "jng"):
+            return f"({lhs} == 0 || {less})", desc
+        if jcc in ("jg", "jnle"):
+            return f"({lhs} != 0 && !{less})", desc
         return None
 
     # ── and/or/xor: result-based, CF=0, OF=0 ──
@@ -2210,12 +2225,28 @@ class Lifter:
         if ops[0].type == "reg" and ops[1].type == "reg" and ops[0].reg == ops[1].reg:
             return [_fmt_operand_write(ops[0], "_cf ? 0xFFFFFFFF : 0")
                     + " /* sbb self (CF extend) */",
-                    self._result_snapshot(ops, "sbb")]
-        w = (_operand_width(ops[0]) or 4) * 8
-        return ["{ uint64_t _t = (uint64_t)(%s) - (uint64_t)(%s) - (uint64_t)_cf;"
-                " _cf = (int)((_t >> %d) & 1); %s }  /* sbb */"
-                % (dst, src, w, _fmt_operand_write(ops[0], "(uint32_t)_t")),
+                    self._result_snapshot(ops, "sbb")
+                    + " _fb = 0; /* OF */"]
+        return [self._carry_op_stmt(ops, dst, src, "-", "sbb"),
                 self._result_snapshot(ops, "sbb")]
+
+    @staticmethod
+    def _carry_op_stmt(ops, dst, src, sign, m):
+        """adc/sbb: the result, CF out into _cf and OF into _fb.
+
+        OF needs both inputs, which the write destroys, so it is computed
+        here (like inc/dec's) for the signed conditions on the result.
+        """
+        w = (_operand_width(ops[0]) or 4) * 8
+        # adc overflows when both inputs share a sign the result lacks; sbb
+        # when the inputs differ in sign and the result took the source's.
+        of = ("(_d ^ _s) & (_d ^ (uint32_t)_t)" if sign == "-"
+              else "~(_d ^ _s) & (_d ^ (uint32_t)_t)")
+        return ("{ uint32_t _d = (uint32_t)(%s), _s = (uint32_t)(%s);"
+                " uint64_t _t = (uint64_t)_d %s (uint64_t)_s %s (uint64_t)_cf;"
+                " _cf = (int)((_t >> %d) & 1); _fb = ((%s) >> %d) & 1; %s }  /* %s */"
+                % (dst, src, sign, sign, w, of, w - 1,
+                   _fmt_operand_write(ops[0], "(uint32_t)_t"), m))
 
     def _lift_adc(self, insn, ops):
         """ADC: add with carry."""
@@ -2223,10 +2254,7 @@ class Lifter:
             return ["/* adc: bad operands */"]
         dst = _fmt_operand_read(ops[0])
         src = _fmt_operand_read(ops[1])
-        w = (_operand_width(ops[0]) or 4) * 8
-        return ["{ uint64_t _t = (uint64_t)(%s) + (uint64_t)(%s) + (uint64_t)_cf;"
-                " _cf = (int)((_t >> %d) & 1); %s }  /* adc */"
-                % (dst, src, w, _fmt_operand_write(ops[0], "(uint32_t)_t")),
+        return [self._carry_op_stmt(ops, dst, src, "+", "adc"),
                 self._result_snapshot(ops, "adc")]
 
     def _lift_double_shift(self, insn, ops, m):
