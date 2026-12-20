@@ -4,17 +4,25 @@
  * tweaks.c -- Skip Cutscenes (HPCOS_SKIP_CUTSCENES, the Tweaks row in options.cpp, live; off by default).
  *
  * With it on, Start or Back in a cutscene makes the cutscene run to its own end, fast and silent. Nothing of it is
- * cut: the main loop 0x13170 runs pass after pass as always (pad read, game update, world render), only most passes
- * are not shown (D3D Swap 0x134D70 left out, the step lock's pacing with it), so the passes follow each other as fast
- * as the host runs them. The cut's scripts, camera and speech timing advance on game updates as they would, and
- * what the cut sets up is set up: the world steps are the same, in the same order (the step log proves it). One
- * picture every 0.1 s shows the cut going by. The press that starts it is not given to the game (the retail cut
- * skip and the pause menu read Start and Back); Start and Back stay taken out while it runs and until let go.
+ * cut: the main loop 0x13170 runs pass after pass as always (pad read, game update, world render: the render draws
+ * from the game's random pair, so it stays), only most passes are not shown: D3D Swap 0x134D70 is left out and the
+ * NV2A executor drops their draws (nv2a_pb_skip_draws), so the passes follow each other as fast as the host runs
+ * them. One picture every 0.1 s shows the cut going by. The press that starts it is not given to the game (the
+ * retail cut skip and the pause menu read Start and Back); Start and Back stay taken out while it runs and until
+ * let go.
+ *
+ * Two clocks the game reads outside its passes are kept in step with the passes, so the game does exactly what it
+ * does at its own speed (the step log is identical, world step by world step):
+ * - the APU: the game's sound emitters poll their sounds' end (0x415A0 -> 0x1D230) and then draw their next sound
+ *   from the random pair; the APU's clock follows the passes while it runs (mcpx_apu_ff_*), one console frame of
+ *   sound produced per pass, the pass waiting for it;
+ * - file loads: a cut in two parts loads the next part between them (the boot loader at 0x1BE8C8), with file-cache
+ *   callbacks on host time; a hidden pass while a read is not done or a loader runs lasts a console frame.
+ * The sound is muted while it runs (xa2_set_mute). Speech is played at the passes' rate, so the cut's lines end
+ * with it, as without the skip (voice logs: the same voices on at the cut's end).
  *
  * In a cut, when it starts and when it stops: hpcos_logic.h hpcos_cut_read. It stops at the first pad read out of
  * the cut (back in play, paused, saving, a level change, a choice prompt), and at once with the row turned off.
- * The sound is muted while it runs (xa2_set_mute: the audio runs on). Speech started during the cut would play on
- * in real time after it, so its voices are stopped when it ends (speech_stop below).
  *
  * Dev switches: HPCOS_SKIP_CUTSCENES_AUTO=1 starts it at every cut as a press would (for proofs: the same pad input
  * with and without it); HPCOS_SKIP_CUTSCENES_LOG=1 logs each start and stop (world step, passes, passes per
@@ -92,11 +100,6 @@ static void state(HpcosCutState *s)
     s->choice = s_choice;
 }
 
-/* The voices of speech started in the cut: stopped when it ends (filled in below). */
-static void speech_stop(void)
-{
-}
-
 static void started(void)
 {
     mcpx_apu_ff_start();
@@ -114,7 +117,6 @@ static void stopped(void)
 {
     double s = (now_us() - s_t0) / 1e6;
     mcpx_apu_ff_stop();
-    speech_stop();
     xa2_set_mute(0);
     if (env_on("HPCOS_SKIP_CUTSCENES_LOG"))
         fprintf(stderr, "[cutscene] back to normal at world step %u: %lu passes in %.2f s (%.0f a second)\n",
@@ -232,7 +234,7 @@ void hpcos_cuts_pass_end(int hidden)
         nanosleep(&d, NULL);
     }
     mcpx_apu_ff_advance(PASS_US);
-    while (mcpx_apu_ff_behind_us() > 0 && now_us() - t0 < 500000u) {
+    while (mcpx_apu_ff_behind_us() > 0 && now_us() - t0 < 100000u) {   /* 0.1 s at most: an APU stopped by the game */
         struct timespec d = { 0, 50000L };
         nanosleep(&d, NULL);
     }
