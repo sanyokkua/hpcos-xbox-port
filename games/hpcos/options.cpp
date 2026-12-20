@@ -55,7 +55,7 @@ static int scale_row_update(void);
 // 16:9), as view.c widens it. The height is always the 3D's full height (Hor+).
 static void picture_shape(int dw, int dh, int *aw, int *ah) {
   const char *s = std::getenv("RECOMP_SCREEN");
-  std::string v = s ? s : "4:3";
+  std::string v = s ? s : "screen";
   if (v == "4:3") { *aw = 4; *ah = 3; return; }
   if (v == "fit" || dw <= 0 || dh <= 0 || (long)dw * 9 >= (long)dh * 16) { *aw = 16; *ah = 9; return; }
   if ((long)dw * 3 <= (long)dh * 4) { *aw = 4; *ah = 3; return; }   // the picture is never narrower than 4:3
@@ -80,9 +80,9 @@ static OverlayRow g_rows[] = {
    "16:9 and Screen widen the view in play, in cutscenes and behind the menus (the height stays as on the Xbox). In "
    "play the HUD moves to the screen's edges; menus, the pause, subtitles and movies keep their 4:3 shape in the "
    "middle. Screen matches your display, up to 16:9.",
-   "Experimental: not yet proven to play exactly as at 4:3. The game's own screen tests keep the 4:3 view, but "
-   "characters at the sides are animated while they are in view. Wider views draw more, so they cost a little speed.",
-   k_screen, COUNT(k_screen), 0, 0, 0, "RECOMP_SCREEN", k_screen_v, apply_picture, 0, 0, 0, 0, 0},
+   "None for the game: it plays exactly as at 4:3 (the same replay gave the same game at 4:3, 16:9, 16:10 and "
+   "Screen). Wider views draw more, so they cost a little speed.",
+   k_screen, COUNT(k_screen), 2, 0, 0, "RECOMP_SCREEN", k_screen_v, apply_picture, 0, 0, 0, 0, 0},
   ROW_SHOW_FPS
   ROW_FPS_CORNER
   ROW_FPS_SIZE
