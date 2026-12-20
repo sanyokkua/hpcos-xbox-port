@@ -22,9 +22,14 @@ int game_stick_range(void) { return 1; }
  * screen-quad clamp (a heuristic, so a game switch) samples stage 0 of such quads clamp-to-edge. */
 extern volatile int nv2a_mtl_quad_clamp;
 
+/* The movies (the video overlay, placed in the title's 640x480 display) keep their 4:3 shape in the middle of a picture
+ * widened by Picture 16:9 / Screen (view.c), with bars at the sides. */
+extern volatile int nv2a_mtl_overlay_43;
+
 int game_main(void)
 {
     hpcos_mark_game_thread();   /* the guest's main thread runs here (filecache.c) */
     nv2a_mtl_quad_clamp = 1;
+    nv2a_mtl_overlay_43 = 1;
     return recomp_boot("Harry Potter and the Chamber of Secrets (Xbox)", 0);
 }
