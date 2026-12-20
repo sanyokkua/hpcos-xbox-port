@@ -557,7 +557,7 @@ there). The other 140 read a variable nothing assigns, so the branch never went.
 | Class | Count | What | Fix |
 |---|---|---|---|
 | Dead code | 131 | Bodies that run past their last `ret` into another function's code (e.g. eleven copies of 0x7DA02 in bodies ending at 0x7E000, 0x61AF4 in `sub_000619B0`); nothing enters it from that entry, and the owner's body lifts it right | Blocks no path enters are not lifted (a comment marks the range) |
-| False alias entries | 6 | `sub_00020020`, `00040358`, `00040400`, `00040A60`, `00040A6C`, `00080072`: aliases inside a flag test, kept because an immediate equals the address (`mov ecx, 0x40358`, `test ebx, 0x40400`) or decoded inside another instruction (0x80072 is in `mov esi, [esp+8]`) | disasm: an immediate does not keep a flag-reading alias, nor does a read with no code ending before it |
+| False alias entries | 6 | `sub_00020020`, `00040358`, `00040400`, `00040A60`, `00040A6C`, `00080072`: aliases inside a flag test. 0x80072 decodes inside `mov esi, [esp+8]`; 0x40400 is a bit mask (`test reg, 0x40400`, `push 0x40400` to 0x39C10); the other four are D3D push-buffer words or arguments (`mov ecx, 0x40358` and `mov [eax], 0x40A60`/`0x40A6C` into the command buffer written by 0x130720 and 0x133D8D; `mov ecx, 0x20020` as an argument to 0x13DEA0). None is called or jumped through | disasm: a read decoded inside another instruction, or named only by an arithmetic/test immediate, makes no alias. A `mov`/`push` immediate keeps it (it may be a pointer), so the five above stay, each with a lift-time WARNING |
 | Real entries reading the caller's flags | 2 | CRT asin/acos `0x12767C`/`0x128268`: `call 0x129278; call 0x127699`, and 0x127699 opens with `push edx; wait; fnstcw; je` on the ZF (NaN or infinity) that 0x129278 returned | Flags handed across a call (below) |
 | A setter that could not answer | 1 | XAPI timer `0x12E7A5`: `sub; sbb; js; jg` (0x12E936); the lifter had no OF for `sbb` | `adc`/`sbb` compute OF |
 
@@ -565,23 +565,28 @@ A third, silent shape came up with the CRT: `call 0x129235; je` in pow-like `0x1
 compare from before the call (the lifter kept flags across calls), never taken.
 
 **Flags across a call:** the translator plans, over all bodies, which entries read flags before setting them (and are
-called, jumped or fallen into) and which callees' flags their caller reads after the call. Callees write their flags
-at each `ret` into per-thread `g_call_zf`..`g_call_pf` (runtime), a caller with its own flags writes them before
-calling such an entry, and the reader loads them. Any other call clears the tracked flags. Every `_flags` fallback
-left now prints `WARNING flag join` with the reason.
+called, jumped, branched or fallen into) and which callees' flags their caller reads after the call (every read up to
+the next setter, `setz; jb`; a leading `adc`/`sbb` reads the carry). Callees write their flags at each `ret` into
+per-thread `g_call_zf`..`g_call_pf` with `g_call_sp`, the stack pointer the reader will have; a caller with its own
+flags writes them before calling, jumping or branching to such an entry, and a body that runs or tail-jumps into
+another hands over from the body that returns. The reader takes them only when `g_call_sp` is its own `esp`, then
+clears it; otherwise (a flag-preserving callee, a `ret` with no flag state, a replaced body) it keeps its own flags
+from before the call, as the lift did before. A call the plan cannot follow (an import, a replaced body, an indirect
+call, a tail jump out of the lift) keeps the old reading and prints `WARNING flag join`, as does every `_flags`
+fallback left.
 
-**Result:** 0 never-set conditions left (8 REPE/REPNE ones are real); no warning; 1,191 bodies changed (1,006 lose dead
-blocks, 204 compute OF in `adc`/`sbb` (28 both), 8 hand flags across a call, 1 drops a join write after a call;
-6 alias bodies gone); the lift is 52 MB instead of 65.
-`stubcheck` 3 stubs, 0 real code; `switchaudit` loses only the dispatchers in dead code (495 -> 375 switches, no new short
-one). Lifter tests: the 11 known failures, nothing new; ctest 28/28; smoke OK; the 14,227-step Burrow replay
-IDENTICAL. HP1 (same lifter): 215 -> 201 never-set conditions, all 201 in D3DX data decoded as code (`sub_001F20D0`,
-`sub_001F37ED`).
+**Result:** 5 never-set conditions left, each warned: the five kept alias entries above (3 more are real REPE/REPNE
+ones). Against the lift before this work 1,193 bodies changed: 898 lose dead blocks, 172 compute OF in `adc`/`sbb`,
+111 both, 4 the 16-bit `adc`/`sbb` carry, 8 hand flags across a call; 1 alias body gone (0x80072), 5 kept. The lift is 52 MB instead of 65. `stubcheck` 3 stubs, 0 real code; `switchaudit` loses only dispatchers in
+dead code (495 -> 371 switches, no new short one). Lifter tests: the 11 known failures, nothing new; ctest 28/28;
+smoke OK (the Burrow intro at 50 and 60 s); the 14,227-step Burrow replay IDENTICAL. HP1 (same lifter): 215 -> 201
+`_flags` conditions: 199 in D3DX data decoded as code (`sub_001F20D0`), 1 REPE, 1 kept alias `sub_00020020` (also
+`mov ecx, 0x20020` in D3D).
 
 **Not proven:** whether the Burrow route runs any of the changed live functions (the replay does not say). The fixed
 CRT branches only matter for NaN or infinite arguments, and the timer branch only for a due time 2^32 or more ticks
-away with a zero low half; no run reached one. An entry that reads the carry by `adc`/`sbb` is not handed over (none
-in CoS).
+away with a zero low half; no run reached one. A hand-over left unread at one stack depth could still match a later
+reader at the same `esp` that no code handed flags to (an indirect call into an entry that reads them); none in CoS.
 
 ## 4. Port features (0.2.0)
 
