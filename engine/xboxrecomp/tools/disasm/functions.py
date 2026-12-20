@@ -861,6 +861,7 @@ class FunctionDetector:
         for sec in sections:
             section_end[sec.name] = sec.virtual_addr + sec.virtual_size
 
+        self._data_ptr_values = targets     # _build_alias_entries keeps these
         found = 0
         for target in sorted(targets):
             if target in self.functions or target in self._alias_entries:
@@ -1068,6 +1069,10 @@ class FunctionDetector:
             if (insn.imm_ref is not None
                     and insn.mnemonic.lower() not in _NUMBER_IMMEDIATES):
                 branched.add(insn.imm_ref)
+        # A seed is an entry by hand; a word in a data table may be a pointer.
+        branched |= {a for a, (_c, method) in self._candidates.items()
+                     if method.startswith("seed")}
+        branched |= getattr(self, "_data_ptr_values", set())
         for addr, end in sorted(self._alias_entries.items()):
             if addr in self.functions:
                 continue
@@ -1079,14 +1084,13 @@ class FunctionDetector:
                 # The second half of a flag test, or a flag read inside
                 # another instruction, that nothing reaches: a function
                 # starts with its flags unset, so an entry here would take
-                # the jcc on a constant. A data word or an arithmetic
-                # immediate that happens to equal the address (0x000C0001 in
-                # Chamber of Secrets, the `je` after a null test inside
-                # sub_000BF4E0) is the usual source. A real entry reached
-                # only through a pointer may read flags its caller set (a
-                # carry in), but code before it ends first. A mov or push
-                # immediate keeps the entry: it may be a pointer; the
-                # translator warns when it reads flags no code hands over.
+                # the jcc on a constant. An arithmetic immediate that happens
+                # to equal the address (`test ebx, 0x40400`) is the usual
+                # source. A real entry reached only through a pointer may read
+                # flags its caller set (a carry in), but code before it ends
+                # first. A seed, a data word or a mov or push immediate keeps
+                # the entry: it may be a pointer; the translator warns when it
+                # reads flags no code hands over.
                 continue
             section = self.image.get_section_at_va(addr)
             sec_name = section.name if section else ""
