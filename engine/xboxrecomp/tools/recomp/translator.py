@@ -2965,6 +2965,8 @@ class FunctionTranslator:
         self.lifter.flag_misses = []
         self.lifter.eflags_reads = set()
         for bb in blocks:
+            if bb.start in dead:
+                continue
             lift_basic_block(self.lifter, bb,
                              flag_state=incoming_state[bb.start])
         flag_misses = list(self.lifter.flag_misses)
@@ -2993,7 +2995,26 @@ class FunctionTranslator:
                                settled_state)
         out_state = {}
 
+        # Blocks no path enters are not lifted: from this entry they cannot
+        # run, and their flags have no source, so each jcc in them lifted to
+        # the never-set `_flags` (Chamber of Secrets: 131 of 140 such
+        # conditions were in the tails of bodies that run past their last ret
+        # into another function's code; the owner's body lifts that code).
+        # Nothing live jumps into them, or they would not be dead.
+        unlifted = None     # [start, end) of the dead run being skipped
+
+        def note_unlifted():
+            if unlifted:
+                lines.append(f"    /* 0x{unlifted[0]:08X}..0x{unlifted[1]:08X}:"
+                             f" no path enters this code; not lifted */")
+                lines.append("")
+
         for bb in blocks:
+            if bb.start in dead:
+                unlifted = [unlifted[0] if unlifted else bb.start, bb.end]
+                continue
+            note_unlifted()
+            unlifted = None
             # Emit label if this block is a branch target
             if bb.start in label_addrs or bb.start == start:
                 # The trailing ';' is load-bearing: C requires a statement after
@@ -3024,6 +3045,8 @@ class FunctionTranslator:
                 lines.append("    return; /* trap ends recovered control flow */")
 
             lines.append(f"")
+
+        note_unlifted()
 
         # The flag pass did not settle: a join may have been planned from
         # states the emitted blocks do not have. Say so.
