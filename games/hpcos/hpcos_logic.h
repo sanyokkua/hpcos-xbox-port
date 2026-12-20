@@ -80,6 +80,15 @@ static inline unsigned hpcos_run(const unsigned char *kind, unsigned n, unsigned
     return k - from;
 }
 
+/* The screen objects' 2D (0x38A00, a sprite list) is HUD only when the world render draws it in play (its call returning
+ * to 0x4B3ED: the action buttons). The render's other call (return 0x4B474) draws the in-play scroll menu (inventory,
+ * TO DO, maps: 0x4E470 answers that it is open), whose check boxes belong on the scroll in the 4:3 middle; the front end
+ * (0x4D2E0, return 0x4D42F) is the middle too. */
+static inline int hpcos_objects_hud(uint32_t ret)
+{
+    return ret == 0x0004B3EDu;
+}
+
 /* A HUD string (one call of the text drawer) is one piece: its kind in view.c's 2D table, 3..255, so two strings in a row
  * stay two runs. */
 static inline unsigned char hpcos_text_kind(unsigned string_no)
