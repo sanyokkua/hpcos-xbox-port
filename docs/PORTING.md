@@ -1,23 +1,45 @@
 # How the port was made
 
-A log of the steps, the decisions and what went wrong. It follows the Harry Potter and the Sorcerer's Stone port
-([hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port) v0.1.0) and the NFS Underground ports
-([nfsu2-xbox-port](https://github.com/sanyokkua/nfsu2-xbox-port), [nfsu-xbox-port](https://github.com/sanyokkua/nfsu-xbox-port)),
-which were made first with the same engine; this file says where Chamber of Secrets differs. The game is by Eurocom (2002), not
-Warthog's engine of HP1 (2003): only the platform stack (Xbox kernel, D3D8, NV2A, DSOUND) is shared.
+A log of the steps, the decisions and what went wrong. Up to 0.1.4 the port ran on the tree of the Harry Potter and the
+Sorcerer's Stone port ([hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port) v0.1.0, itself the NFS Underground 2
+port's engine). **0.2.0 moved it to the porting kit's standard** (section 0): the shared code of hp1-xbox-port 0.2.0
+(FlatOut's tree), this game's own layer in `games/hpcos/`, and code that had followed other ports rewritten from facts.
+The game is by Eurocom (2002), not Warthog's engine of HP1 (2003): only the platform stack (Xbox kernel, D3D8, NV2A,
+DSOUND) is shared. Sections 1-3k describe 0.1.x and stay as the record; where 0.2.0 changed a fix, section 0 says so.
+
+## 0. The 0.2.0 migration to the porting kit (2026-12-19/20)
+
+- **Transplant:** engine/, overlay/, installer/, mac/, tools/, tests/ from hp1-xbox-port 0.2.0 (`e1879e7`); the old
+  `engine/src/*`, the bash installer, `mac/xiso.py`, `import_disc.py` and `docs/upstream-patches/` removed (history
+  stays in git). This game's layer: `games/hpcos/` (`game.json`, `lift.env`, `seed_functions.json`, `hooks.c`,
+  `filecache.c`, `clock.c`, `view.c`, `tweaks.c`, `devtools.c`, `options.cpp`, `hpcos_logic.h` with tests).
+- **Lifter fixes found on this disc** (kit lifter, shared with HP1): switch arms lost when a function was cut before
+  its table, and false entries from data words that began on a flag nothing set. They replace the 0.1.x hand patch of
+  `sub_000C0001` (`patch_gen.py`, gone) and 22 seeds added only to hide them.
+- **Renderer features CoS needs** in the shared renderer: the fog unit, W-buffer depth, the XDK 5028 `InsertCallback`
+  clear-value latch, no-alpha formats read alpha 1, a quad clamp for 2D (3l for movies).
+- **Not carried over:** the spawner clean-up guard of 0.1.x (3g, item 6). Its "3 of 3" proof belonged to the stub fix
+  of `0x72510`, which the new lift has as real code (`sub_00072510`: the three pops and `ret`); with no measured
+  failure left and a change to the title's behaviour, it was dropped.
+- **Rewritten from facts (clean room, `porting-kit/docs/migration.md`):** Skip Logo Movies, Skip Cutscenes (3o), the
+  controller (the kit's pad code), the movie layer (the kit's PVIDEO model, 3l). A name gate against a list taken from
+  the old code found 0 hits in each.
+- **New:** the step lock and its proof tools (3m), Picture with Hor+ (3n), the game's own pause and Exit Game (3n),
+  the kit installer with the upgrade from 0.1.x (saves moved from `game/UDATA`, only changed settings carried).
+- **Checks:** a seeded 14,227-step recording replays identically at every setting (`docs/settings-audit.md` section
+  4); 50 of 50 boots under load reached the same frame; a 60-minute session kept fewer than 1,024 live handles with no
+  table full and no wild call; an independent Claude and Codex audit (section 6).
 
 ## Sources (pinned)
 
 | What | Where | Pin |
 |---|---|---|
-| Engine, overlay menu, installer | [sanyokkua/hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port), the NFS Underground 2 port's engine (xboxrecomp, nfsu2-sw, nfsu2-ios, NFSU2Deadware's patches) | v0.1.0 |
-| This game's facts | [MiddleDucky/HP-COS-Xbox-Recomp](https://github.com/MiddleDucky/HP-COS-Xbox-Recomp) (MIT, Windows recomp of the same disc, same NTSC addresses) | `f45cb33` (2026-11-18) |
-| Cutscene skip design | [Barthes-Recompiled/HP2-Recompiled](https://github.com/Barthes-Recompiled/HP2-Recompiled) (a fork of HP-COS, MIT) | |
-| Controller design | [MiddleDucky/HP-PS-Xbox-Recomp](https://github.com/MiddleDucky/HP-PS-Xbox-Recomp) (MIT) | |
+| Shared code (engine, overlay, installer, tools) | [sanyokkua/hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port) 0.2.0 (FlatOut's tree; credits in NOTICE) | `e1879e7` (2026-12-19) |
+| This game's facts (addresses, hidden functions, the file-cache race, which movies are logos) | [MiddleDucky/HP-COS-Xbox-Recomp](https://github.com/MiddleDucky/HP-COS-Xbox-Recomp), its fork [HP2-Recompiled](https://github.com/Barthes-Recompiled/HP2-Recompiled) (the idea of a cutscene fast-forward), [HP-PS-Xbox-Recomp](https://github.com/MiddleDucky/HP-PS-Xbox-Recomp) | facts only since 0.2.0 |
 | Disc | Xbox USA, `default.xbe` 2,174,976 bytes, SHA-1 `dd881f2c786464046f705bbe21f222e847d970ce`, title `0x4541000E`, XDK 5028, entry `0x10E698`, `.text` 1,177,120 bytes | section digests in `mac/xbe_check.py` |
 
-HP-COS-Xbox-Recomp gave 177 indirect-call seeds, the XInput function addresses, the video-overlay design, the logo skip and the
-lesson on the file-cache race. Its addresses are for the same NTSC executable, so they were used as they are.
+HP-COS-Xbox-Recomp's function list gave most of the indirect-call seeds (addresses of the same NTSC executable, used as
+they are) and the lesson on the file-cache race.
 
 ## 1. The disc
 
@@ -29,10 +51,11 @@ lesson on the file-cache race. Its addresses are for the same NTSC executable, s
 
 ## 2. Lift, build, the XDK glue
 
-- **Lift:** the engine's `regen.sh` with this executable. The XDK glue it needs is in section 3.
-- **NFSU2-only parts** were already removed in the HP1 tree.
-- **One patch after every lift:** `sub_000C0001` starts with a branch on its caller's flags. `engine/tools/patch_gen.py` fixes it
-  (from HP-COS; this lifter already handles HP-COS's other three cases).
+- **Lift:** `engine/tools/regen.sh hpcos` with `games/hpcos/lift.env` (MMIO sections) and `seed_functions.json`. After
+  every lift: `tools/stubcheck.py hpcos` (0 real-code stubs), `tools/switchaudit.py hpcos`, and no `if (_flags` left
+  in the lifted C (section 6).
+- **XDK 5028:** the shared XDK hooks (`engine/src/xdk`) with this executable's addresses in `games/hpcos/hooks.c`
+  (`XdkAddrs`); the 0.1.x glue below (section 3) is the record of how they were found.
 
 ## 3. Bring-up, in the order the bugs appeared
 
@@ -525,30 +548,30 @@ right after it. A 4.5x pass rate was measured before the APU wait (276/s).
 **Not proven:** a choice prompt in a cut, a cut that ends in a level change, the pause in a cut (unit tests only);
 other levels than the Burrow; owner play.
 
-## 4. Port features
+## 4. Port features (0.2.0)
 
-- **Settings menu** (the NFS ports' overlay): this game's rows in `engine/src/overlay/`. Pages: Display, Graphics, Audio, Input,
-  Tweaks, Advanced.
-- **Skip Logo Movies** (the logo skip of HP-COS): off by default.
-- **Skip Cutscenes** (the design of HP2-Recompiled): on by default. Press Start or Back in a cutscene and it runs to its end
-  in a few seconds (about 30x), muted, the picture updated 4 times a second; the sounds it started end with it (3k).
-  Nothing is left out. See 3b, item 4.
-- **Controller:** XInput functions at the addresses from HP-COS, with the direct design of HP-PS-Xbox-Recomp, fed from the
-  runtime's pad report (so the keyboard, scripted input and the menu's neutral pad still apply). A radial stick dead zone
-  (`engine/xboxrecomp/src/input/stick_deadzone.h`).
+- **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.
+- **Picture:** 4:3, 16:9, Screen (default; Hor+ inside the render call only, 3n).
+- **Skip Logo Movies** (off by default) and **Skip Cutscenes** (off by default; 3o: about 4x, the game unchanged).
+- **Controller:** the kit's pad code through the game's own XInput (LB = White, RB = Black, the learned stick range).
+- **Step lock** at 59.94 Hz (3m), the game's own pause from the menu, Exit Game.
 
-## 5. A self-contained repository and the installer
+## 5. A self-contained repository and the installer (0.2.0)
 
-As in the other ports: `engine/` holds everything, `tools/kit.py` collects the lifter and the compiled runtime (no game code)
-into the installer, `mac/build_game.sh` lifts, compiles and links on the player's Mac, `tests/dmg_no_game_code.sh` checks the DMG.
-Here: the target `hpcos_recomp`, the binary `hpcos`, the `HPCOS_` installer variables (`HPCOS_NO_UI`, `HPCOS_IMPORT_ISO`,
-`HPCOS_INSTALL_DIR`, `HPCOS_BUILD_JOBS`), the disc check, and the test's game file patterns.
+The kit's SwiftUI installer (`installer/`, `installer/installer.json`): the disc check by section digests
+(`games/hpcos/game.json`), `copy_rest` (this disc keeps about 1,000 loose files at its root), the build on the player's
+Mac, Stop / Rebuild / Remove, and the upgrade from a 0.1.x folder (legacy marker `game/default.xbe`; saves moved from
+`game/UDATA` and `game/TDATA` to `saves/xboxrecomp/`; only the settings the player changed from the 0.1 defaults
+carried, `mac/migrate_settings.py`). Headless proof from the DMG: clean install, Stop, Remove, and the upgrade of a
+0.1.3 install with a save written by the 0.1.3 app, which Continue then lists and loads.
 
 ## Tools
 
-Dev scripts: `tools/stubcheck.py` (is any empty stub real code; `tools/relift.sh` runs it), `tools/run_test.sh <name> <secs> <shot times>` (a scripted run with screenshots), `tools/sheet.sh` (a contact sheet
-of the shots), `tools/seedcheck.py` (is every seed an instruction start), `tools/addseed.py`, `tools/relift.sh`,
-`tools/play_dev.sh` (play in a window, own HOME).
+Dev scripts: `tools/stubcheck.py` (is any empty stub real code; `tools/relift.sh` runs it), `tools/switchaudit.py`
+(switches with fewer arms than their table), `tools/ptrscan.py` (code addresses held in data), `tools/seedcheck.py`
+(is every seed an instruction start), `tools/sigmatch.py` and `tools/immscan.py` (find code by bytes and immediates),
+`tools/difftest.py` (run the original x86 of one call in Unicorn and compare with the lifted result),
+`tools/record_play.sh` (record and replay a session, compared live), `tools/smoke.sh` (boot gate with frame dumps).
 
 Debug switches added for this game:
 
@@ -587,27 +610,41 @@ Room. No level of its own for the cellar was found in the table (it is likely a 
 | `HPCOS_VIEW_LOG=1\|2` | Hor+ counts every 600 passes (2: the 2D runs and their kinds every 600th flush) (3n) |
 | `RECOMP_FF_END_VOICES=0` | a skipped cutscene's sounds play on after the skip (3k) |
 
-## Verification
+## Verification (0.2.0, 2026-12-20; the 0.1.x record follows)
 
-- Scripted runs on an M1 Pro: the logos and the intro movie, the title, New Game and the save-slot screen, loading, the Burrow
-  intro cutscene with subtitles and speech, free play at the Burrow (Harry walks and casts, the HUD, the Flipendo tutorial,
-  Fred, George and Ron), the pause menu and the game's Options, 60 fps at 3x, sound.
-- Boots: 35 of 36 to the intro cutscene with 6 at once before the end-of-file fix, the 36th a stall at boot (see 3b, 6 and 7). Audio: output dumps of the logos, the intro, the title menu and the
-  Burrow are continuous, with no clicks or noise bursts beyond the sounds themselves.
-- The owner's play tests: the Burrow, Knockturn Alley and Borgin & Burkes, Diagon Alley (Flourish & Blotts, the Leaky
-  Cauldron, the Magical Menagerie), the Whomping Willow, Hogwarts at night and the first day; saving with a scroll and
-  Continue from the title. The last test: 46 minutes, no wild call, no crash.
-- Screenshots of Diagon Alley, the Leaky Cauldron, Hogwarts, the Grand Staircase and the dormitory: `HPCOS_WARP=<level>[:start]`
-  from a save, `tools/run_test.sh`, 0 wild calls in each.
-- `tools/make_dmg.sh`: DMG 5.2 MB, `tests/dmg_no_game_code.sh` PASS (2,263 disc files, 64 code windows).
-- A clean install from the DMG: **1 min 27 s** on the M1 Pro.
+- Seeded replays: one 14,227-step recording (the Burrow's opening cuts and play) identical at every setting
+  (`docs/settings-audit.md` section 4), under a 700 ms stall, and with Skip Cutscenes at every cut.
+- Boots: 50 of 50 under heavy load reached the same frame of the Burrow's opening (0.1.x: about 1 in 30 stalled).
+- A 60-minute session in the Burrow: no crash, fewer than 1,024 live handles, no table full, no wild call.
+- Installer: headless clean install, Stop, Remove and the upgrade from 0.1.3 from the DMG; DMG 5.7 MB, no game code
+  (2,821 disc files checked).
+- 0.1.x record: the owner's play tests through the Burrow, Knockturn Alley, Diagon Alley, the Whomping Willow and
+  Hogwarts' first day; a 46-minute session with no wild call.
 
 ## Not verified, known limits
 
-- **The rest of the school year** (after the first day at Hogwarts) has not been played on the Mac.
-- **Widescreen:** 4:3 only. **PAL disc:** not supported.
-- **The file-cache hold** makes the old 1-in-8 load hang rare, but it works around a timing difference between the console and
-  this runtime. It is not a proven cure.
+- **Played on the 0.2.0 build:** only the Burrow in scripted runs so far; the rest waits for the owner's play test.
+- **Owner checks still needed:** the Leaky Cauldron cellar door after a bean pick-up (the 0.1.x freeze; its cause is
+  lifted as real code now), saving with a scroll after the Burrow's End Day (`HPCOS_KEEP_SLOT`, section 6), vibration,
+  White / Black / L / R / Back in the controls table.
+- **Sound effects:** the APU's DSP runs no effect programs (no reverb); engine-wide.
+- **PAL disc:** not supported.
+
+## 6. Independent audit (2026-12-20)
+
+A Claude and a Codex reviewer read the tree and a 60-minute log separately; their lists were merged:
+- **Lifter:** conditions on a flag nothing sets (`if (_flags`) were left in the lifted C without a warning: about 145
+  sites. Most are in alias copies that nothing enters; live ones include the C runtime's asin/acos (a branch on a flag
+  set inside the called function) and a timer routine. Being fixed in the lifter (section 3p when done).
+- **`HPCOS_KEEP_SLOT`** (on by default since 0.1.x): it restores the save slot the game's own init clears in play. It
+  answered an owner report (saving off after the Burrow's End Day) but was never confirmed at a scroll; it is re-tested
+  after the lifter fix.
+- **Screen:** draws that only the wider view adds restore the fields the game's logic reads and the engine's random
+  pair; the C runtime's `rand` is only logged. Identical over 14,227 steps in the Burrow; other levels in the play test.
+- **NV2A state the renderer ignores** (shade mode, point size, polygon mode, window clip, alpha kill, colour key):
+  measured on the Burrow route, all at values that need nothing.
+- Kernel shortcuts the game calls (a file-system control stub, `NtClose` always succeeding, timer rounding): low;
+  recorded.
 
 ## Pitfalls (each cost a run)
 
