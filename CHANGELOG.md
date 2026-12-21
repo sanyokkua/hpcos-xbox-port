@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+- Engine fixes from the Sorcerer's Stone port (shared code, PORTING 3r):
+  - Graphics: textures projected with a divide (PROJECT3D) are now divided like the Xbox does (this fixed the lake
+    in the Sorcerer's Stone); bump-environment stages and textures with signed channels are emulated; a graphics
+    memory leak (one cached view per texture, never freed) is gone.
+  - The recompiler's integer multiply, divide, shift and rotate instructions now behave exactly as on the Xbox in the
+    rare forms that were wrong (narrow widths, counts of 32 and up, a divisor in EAX/EDX), without undefined C.
+  - Thread-safety and robustness fixes in the kernel, graphics and sound glue (the GPU's busy check, the guest's
+    millisecond clock only moves forward, the GPU semaphore write, the sound thread's wake-up, a Mach port leak, the
+    pad-replay loader for recordings).
+- The guest's millisecond clock no longer stays at 0 for up to a minute when the game starts in the last minute
+  before the Mac's 49.7-day clock wrap (found while porting the fixes above).
+- The game plays exactly as on 0.2.0: the owner's recordings and the seeded test recordings replay the same way.
+
 ## 0.2.0 (2026-12-20)
 
 - Owner play test (2026-12-20): 52 minutes from the Burrow to the flying lesson; new screenshots from it.

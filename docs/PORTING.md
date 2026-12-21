@@ -728,6 +728,59 @@ Reviewed by Codex (gpt-6.2-sol, high): no issues.
 The same executor runs HP1, FlatOut, NFSU and NFSU2 (identical `send_raw` and `nv2a_attr_box`); the change is a
 speed-up there too and changes nothing they draw.
 
+## 3r. Shared fixes from the HP1 port: lake, leak, code audit (2026-12-21, 0.2.1 unreleased)
+
+**Taken:** hp1-xbox-port main fc3c90a (its PORTING 3p, 3q, 3r), one commit here per HP1 commit, without HP1's game
+files and docs. Before them every shared file here (engine/, overlay/) was byte-identical to HP1's copy (HP1 had
+already taken CoS's XDK 5028 latch, W-buffer and movie layer in its 3m-3o), so nothing needed a hand merge: after the
+commits engine/ and overlay/ equal HP1 fc3c90a. In short: the Metal alpha-1 view cache emptied at each flip (a texture
+leak); PROJECT3D divides by q, BUMPENVMAP(_LUMINANCE) emulated, signed texture channels uploaded as RGBA16Float; the
+lifter's movsx from bp/sp, narrow mul/imul/div/idiv, shift/rotate count masking, CF/OF only where read, `div` reading
+its divisor first and `recomp_div_fault` on #DE; the vertex-shader constant bound; GPU DPC busy as one count
+(`dpc_busy.h`); KeTickCount forward only (`ke_tick.h`); the GPU semaphore word atomic and written only where guest memory
+is mapped (`guest_span.h`); the pad-replay loader's checks; APU atomics and a 10 ms idle re-check; an autorelease pool;
+the SDL duplicate open; `%lu` casts; `RECOMP_PB_CLEAR_LATCH=0` (diagnostic only: CoS's trap handler reads the latched
+pair, so with it off the InsertCallback payload is wrong too). CoS's own files needed nothing: no float-to-int log key,
+and its `%ld`/`%lu` arguments are `long`.
+
+**Found here and fixed (shared):** a never-written KeTickCount refused the first samples when the host's 32-bit
+millisecond clock was in the minute before its 2^32 wrap (they looked stale against the zero), so the guest clock stayed 0
+until the wrap. A zero slot now takes any sample. `test_kernel_parts` (failed before). HP1 has the same `ke_tick.h`.
+
+**Lift:** full re-lift; 3,792 lines added, 2,514 removed in the lifted C (mostly 454 shift-by-CL guards, the rewritten
+95 `div` and 90 `idiv`, unsigned narrow multiplies). No `div`/`idiv` with divisor EAX or EDX. Audits as before: stubcheck
+3 stubs, 0 real code; switchaudit output byte-identical to 0.2.0's lift; the same 26 `if (_flags` sites (alias entries).
+
+**Does CoS draw what the renderer change touches?** A temporary build (not committed) counted the texture stage modes
+of every draw and every signed upload: owner2's replay (4.5 M draws; the flying lesson, Hogwarts, the Burrow) and
+`HPCOS_WARP` 12, 13, 14, 26, 28, 29, 30 (70 s each, Skip Cutscenes auto; in play at the Whomping Willow, the forest,
+the grounds, the castle hall, the common room) used only modes 0 and 1 (none, PROJECT2D) and no signed texture. So the
+PROJECT3D, bump and signed changes draw nothing differently in those places. Not reached: the lake and the flying car
+over water (owner1 leaves its recording at tick 3857, before them); not verified there.
+
+**Proof** (game lock held, throwaway HOME, `RECOMP_NO_DIALOG=1`, replays of `cp -c` copies, Apple M1 Pro shared with
+another session's runs between ours):
+
+| Recording | v0.2.0 (main 1a61bd0) | branch |
+|---|---|---|
+| owner1 (221,794 ticks, Skip Cutscenes on) | identical up to tick 3856, differs at 3857 (2 runs) | identical up to tick 3856, differs at 3857 with the same values (2 runs) |
+| owner2 (13,993 ticks, 3 level starts) | IDENTICAL | IDENTICAL (and the diagnostic build) |
+| rec-ffskip (10,014, Skip Cutscenes) | IDENTICAL (3o) | IDENTICAL |
+| rec3 at 4x (14,227) | IDENTICAL (3q) | IDENTICAL |
+
+The baseline and branch replays of owner1 are identical to each other over all 3,937 lines both wrote (past the split
+too). Shots at fixed steps (owner1 every 200 to 3800, owner2 every 250 to 6750 per level, 55): every gameplay shot is
+byte-identical between the builds; the shots that differ are cutscenes (letterbox, subtitles), and the same steps differ
+between two runs of v0.2.0 itself (owner1: 1200-3600 in every pair base/base, new/new, base/new; 200-1000 and 3800
+identical in every pair): a cutscene's camera and animations (Harry's face, a fade from black) are drawn at a
+host-timed point of the step, not from this change. ctest 28/28, lifter tests 670/670, Python 146 OK (6 skipped),
+installer 136, `tests/shared_neutral.sh` ok.
+
+**Review** (Codex gpt-6.2-sol, high, read-only; asked for CoS-only interactions): no regression in the default path.
+Its points: the clear-latch switch (above, diagnostic only), the KeTickCount wrap (fixed above), and a possible overlap
+of the GPU DPC wait (up to 500 ms) with Skip Cutscenes' 200 ms draw switch under heavy load (not seen in any log;
+rec-ffskip identical; left as is).
+
 ## 4. Port features (0.2.0)
 
 - **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.
