@@ -108,6 +108,9 @@ int main() {
     auto capped = [cap](int pct) { return std::to_string(cap > 0 && pct > cap ? cap : pct); };
     const OverlayRow *rs = find("Resolution Scale");
     CHECK(rs && std::string(rs->values[rs->def]) == capped(500));
+    g_disp_w = 7680; g_disp_h = 4320;                      // an 8K display would need 8x: the cap holds it back
+    rs = find("Resolution Scale");
+    CHECK(rs && std::string(rs->values[rs->def]) == capped(800));
     g_disp_w = 1920; g_disp_h = 1080;
     rs = find("Resolution Scale");
     CHECK(rs && std::string(rs->values[rs->def]) == capped(250));
