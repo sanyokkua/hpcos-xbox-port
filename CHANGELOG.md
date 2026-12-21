@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2026-12-21)
 
 - The mouse pointer no longer stays in the middle of the picture: it is hidden over the game at once (also with a still
   mouse, after the start, full screen, Cmd+Tab and a window size change) and shows only while the settings menu is open

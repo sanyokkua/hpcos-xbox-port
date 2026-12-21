@@ -3,7 +3,7 @@
 *Harry Potter and the Chamber of Secrets* (Eurocom / Electronic Arts, 2002), the original Xbox version, running natively on Apple
 Silicon Macs.
 
-**Version 0.2.0.** Experimental, worked on when time allows; **not actively supported**. You need your own disc image;
+**Version 0.2.1.** Experimental, worked on when time allows; **not actively supported**. You need your own disc image;
 this repository holds no game code or data.
 
 ## What it is
