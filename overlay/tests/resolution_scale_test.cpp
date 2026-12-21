@@ -157,6 +157,12 @@ int main() {
   h = scale_help_steps(640, 480, 500, st, ns, 3456, 2234, 16, 9, 250);
   CHECK(has(h, "Best for smooth 60 fps: 2.5x"));
   CHECK(has(h, "Steps above 2.5x can drop frames"));
+  // a game that runs at 30 fps names its own rate (FlatOut: the cap is measured at 30)
+  h = scale_help_steps(640, 480, 300, st, ns, 3456, 2234, 4, 3, 300, 30);
+  CHECK(has(h, "This is the best step for smooth 30 fps"));
+  CHECK(!has(h, "60 fps"));
+  h = scale_help_steps(640, 480, 500, st, ns, 3456, 2234, 4, 3, 300, 30);
+  CHECK(has(h, "Best for smooth 30 fps: 3x"));
   // a cap between two steps names the step under it; a display past the highest step is not "filled"
   h = scale_help_steps(640, 480, 300, st, ns, 3456, 2234, 16, 9, 350);
   CHECK(has(h, "This is the best step for smooth 60 fps"));
