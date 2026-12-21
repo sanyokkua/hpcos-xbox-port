@@ -166,7 +166,7 @@ class Migrate(unittest.TestCase):
         self.assertEqual(read(self.backup), OLD_CHANGED)
         os.rmdir(self.ini + ".migrate.tmp")
         self.assertEqual(len(self.run_tool()), 1)
-        self.assertIn("HP1_SCALE=400", read(self.ini))
+        self.assertIn("HPCOS_SCALE=400", read(self.ini))
         self.assertEqual(read(self.backup), OLD_CHANGED)
         self.assertEqual(self.run_tool(), [])        # and then once only
 
