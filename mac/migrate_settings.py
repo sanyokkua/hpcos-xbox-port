@@ -125,7 +125,8 @@ MAP = {
 
 
 # 0.1.x defaults (the default choice of each row in 0.1.1, 0.1.3 and 0.1.4: the same in all three). A value still at its 0.1 default is not carried
-# over, so the player gets the 0.2 default (Picture Screen, Effects Off, 2x): only what the player chose moves.
+# over, so the player gets the 0.2 default (Picture Screen, Effects Off, the display's best scale step): only what the
+# player chose moves.
 OLD_DEFAULTS = {"fullscreen": "1", "scale": "300", "picture": "fit", "fxaa": "1", "aniso": "16", "effects": "bloom",
                 "gamma": "original", "volume": "100", "vibration": "100", "keyboard": "1", "skip_logos": "0",
                 "skip_cutscenes": "1", "fps_counter": "0"}

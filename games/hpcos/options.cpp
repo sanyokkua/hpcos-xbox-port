@@ -19,6 +19,9 @@
 #ifndef PORT_COMMIT
 #define PORT_COMMIT "local"
 #endif
+#ifndef GAME_SCALE_SMOOTH_MAX   // game.cmake: the highest step (whole x) measured at a steady 60 fps (0: no cap)
+#define GAME_SCALE_SMOOTH_MAX 0
+#endif
 
 using namespace ov;
 
@@ -53,10 +56,15 @@ static void skip_cutscenes_apply(int choice, int) { hpcos_skip_cutscenes = choic
 // ---- Resolution Scale ----
 // The base is the game's own 3D size, measured in the running game at 1x (docs/settings-audit.md): the colour surface
 // is 640x480 (pitch 2560), the whole picture, shown 4:3. The steps are the shared ones (1.5x and 2.5x too); each
-// choice names its size, and "What you will see" the chosen step's size and tier and the best step for the display.
+// choice names its size and tier, and "What you will see" the chosen step's size and tier and the best step for the
+// display (overlay/core/resolution_scale.cpp).
 enum { BASE_W = 640, BASE_H = 480, ROW_SCALE_AT = 1, N_SCALE = COUNT(k_scale) };
 static const char *k_hpcos_scale[N_SCALE] = {"1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x"};
+static int k_scale_pct[N_SCALE];   // k_scale_v as numbers (100 .. 800)
 static int scale_row_update(void);
+static void scale_steps(void) {
+  for (int i = 0; i < N_SCALE; i++) k_scale_pct[i] = std::atoi(k_scale_v[i]);
+}
 
 // The picture's shape for the best step: the Picture row's choice (RECOMP_SCREEN; Screen follows the display up to
 // 16:9), as view.c widens it. The height is always the 3D's full height (Hor+).
@@ -69,10 +77,6 @@ static void picture_shape(int dw, int dh, int *aw, int *ah) {
   *aw = dw; *ah = dh;                                     // between 4:3 and 16:9: the picture fills the display's height
 }
 
-static std::string step_size(int pct) {
-  return std::to_string(BASE_W * pct / 100) + "×" + std::to_string(BASE_H * pct / 100);
-}
-
 static OverlayRow g_rows[] = {
   ROW_DISPLAY
   {OV_GRAPHICS, 0, "Resolution Scale",
@@ -81,7 +85,7 @@ static OverlayRow g_rows[] = {
    "Sharper edges and text.",   /* rewritten each frame by scale_row_update */
    "Each step costs more graphics power; busy scenes and slower Macs may drop frames. Steps above the best one only "
    "smooth edges. Movies keep their own size.",
-   k_hpcos_scale, N_SCALE, 2, 0, 0, "HPCOS_SCALE", k_scale_v, apply_scale, 0, 0, 0, 0, scale_row_update},
+   k_hpcos_scale, N_SCALE, 2 /* the display's best step: overlay_game_rows */, 0, 0, "HPCOS_SCALE", k_scale_v, apply_scale, 0, 0, 0, 0, scale_row_update},
   {OV_GRAPHICS, 0, "Picture",
    "Chooses the shape of the picture. 4:3 is the Xbox's own; 16:9 and Screen show more of the world at the sides.",
    "16:9 and Screen widen the view in play, in cutscenes and behind the menus (the height stays as on the Xbox). In "
@@ -145,28 +149,18 @@ static OverlayRow g_rows[] = {
 // and tier and the best step for the display the window is on in "What you will see".
 static int scale_row_update(void) {
   static std::string labels[N_SCALE], see;
+  scale_steps();
   for (int i = 0; i < N_SCALE; i++) {
-    labels[i] = std::string(k_scale[i]) + "  " + step_size(std::atoi(k_scale_v[i]));
+    labels[i] = scale_choice_label_pct(BASE_W, BASE_H, k_scale_pct[i]);
     k_hpcos_scale[i] = labels[i].c_str();
   }
-  int dw = 0, dh = 0, aw = 4, ah = 3, chosen = 0, best = -1;
+  int dw = 0, dh = 0, aw = 4, ah = 3, chosen = 0;
   if (!overlay_host_display_pixels(&dw, &dh)) dw = dh = 0;
   picture_shape(dw, dh, &aw, &ah);
   for (int i = 0; i < N_SCALE; i++)
-    if (std::atoi(k_scale_v[i]) == nv2a_vk_scale_pct) chosen = i;
-  int pct = std::atoi(k_scale_v[chosen]), lines = picture_lines(dw, dh, aw, ah);
-  see = std::string(k_scale[chosen]) + " = " + step_size(pct) + " (" + resolution_tier(BASE_H * pct / 100) + ").";
-  for (int i = 0; i < N_SCALE && lines > 0; i++)
-    if (BASE_H * std::atoi(k_scale_v[i]) / 100 >= lines) { best = i; break; }
-  if (lines <= 0) see += " The display size is unknown, so no step is marked as best.";
-  else {
-    if (best < 0) best = N_SCALE - 1;
-    see += " Best for this display (" + std::to_string(dw) + "×" + std::to_string(dh) + " pixels): " + k_scale[best];
-    if (BASE_H * std::atoi(k_scale_v[best]) / 100 >= lines)
-      see += ", the smallest step that fills its " + std::to_string(lines) + " lines.";
-    else see += ", the highest step; the display has more lines.";
-    if (chosen > best) see += " Steps above it only smooth edges, at a cost.";
-  }
+    if (k_scale_pct[i] == nv2a_vk_scale_pct) chosen = i;
+  see = scale_help_steps(BASE_W, BASE_H, k_scale_pct[chosen], k_scale_pct, N_SCALE, dw, dh, aw, ah,
+                         GAME_SCALE_SMOOTH_MAX * 100);
   g_rows[ROW_SCALE_AT].see = see.c_str();
   return 1;
 }
@@ -212,7 +206,20 @@ bool settings_save();
 extern "C" {
 void game_settings_flush(void) { ov::settings_save(); }
 
-const OverlayRow *overlay_game_rows(int *count) { *count = COUNT(g_rows); return g_rows; }
+// Resolution Scale starts at the best step for the display the game opens on, no higher than the step this game held
+// 60 fps at in its heaviest room (GAME_SCALE_SMOOTH_MAX, game.cmake), when the player has saved no choice
+// (settings.ini, or the 0.1 settings the installer moved; a saved value wins in the core). The host reads the
+// display before it loads the settings; an unknown display keeps 2x. Reset all goes back to this step too.
+const OverlayRow *overlay_game_rows(int *count) {
+  int dw = 0, dh = 0, aw = 4, ah = 3;
+  if (!overlay_host_display_pixels(&dw, &dh)) dw = dh = 0;
+  picture_shape(dw, dh, &aw, &ah);
+  scale_steps();
+  g_rows[ROW_SCALE_AT].def = default_scale_step(BASE_H, k_scale_pct, N_SCALE, 2, dw, dh, aw, ah,
+                                                GAME_SCALE_SMOOTH_MAX * 100);
+  *count = COUNT(g_rows);
+  return g_rows;
+}
 const OverlayGameInfo *overlay_game_info(void) { return &g_info; }
 const OverlayControl *overlay_game_controls(int *count) { *count = COUNT(g_controls); return g_controls; }
 const char *const *overlay_game_about(void) { return g_about; }
