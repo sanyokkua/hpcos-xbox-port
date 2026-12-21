@@ -21,7 +21,8 @@ This is **not** HP1's engine (HP1 Xbox is Warthog, XDK 5659). Only the platform 
 | Tweaks | Skip Logo Movies done; Skip Cutscenes rewritten: off by default, identical to no skip (step log), about 4x |
 | Picture, pause, rows | done: Hor+ (Screen default), the game's pause from the menu, Exit Game, all rows; 2D fixes at wide pictures in work |
 | Overlay (0.2.1) | as HP1 main: pointer hidden over the game (shown with the menu), Resolution Scale choices with size and tier, first run at the display's best step, at most 7x (the measured smooth-60 cap), shared step-list help (3v) |
-| Owner play test | 2026-12-20, 52 min up to the flying lesson, 9/10: slow motion in two shops (fixed: per-vertex CPU work, 3q), two 2D spots (fixed, 3n), Skip Cutscenes now replay-deterministic (load gap and APU clock tied to the skip, 3o); owner1 itself still splits at tick 3857 (not the APU clock, the wide view or the pass counters; not found); owner2 now replays identically on a busy Mac too (APU lock, 3u); PORTING section 7 |
+| HP1 backport (0.2.1, branch) | engine review fixes (3w) and the shared settings/installer fixes (3x): settings.ini stores only changes, labels with the real width, Finish without Stop, game-running guard |
+| Owner play test | 2026-12-20, 52 min up to the flying lesson, 9/10: slow motion in two shops (fixed: per-vertex CPU work, 3q), two 2D spots (fixed, 3n), Skip Cutscenes now replay-deterministic (load gap and APU clock tied to the skip, 3o); owner1 itself still splits at tick 3857 (not the APU clock, the wide view or the pass counters; not found); owner2 now replays identically on a busy Mac too (APU lock, 3u); rec3 at 8x under load and on a slow disk too (loads and streams on the passes, 3y); owner1 also splits on its own build ee2a56c (3y); PORTING section 7 |
 
 ## Layout
 

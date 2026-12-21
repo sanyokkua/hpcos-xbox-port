@@ -35,7 +35,24 @@
   follows the game's frames there, so a sound ends on the same frame in every run (PORTING 3u). The owner's second
   play-test recording replays identically under load and with a forced 500 ms stall. `HPCOS_APU_LOCK=0` turns it off;
   normal play is unchanged. New research switch: `HPCOS_RAND_TRACE`.
-- The game plays exactly as on 0.2.0: the owner's recordings and the seeded test recordings replay the same way.
+- Resolution Scale keeps following your display until you choose a step: settings.ini now holds only the settings you
+  changed (a setting put back to its default is removed), so a new display or a new default reaches untouched
+  settings (from the Sorcerer's Stone port; PORTING 3x).
+- The scale labels show the real picture width for the Picture shape: at 16:9 the 3x choice reads 2560×1440 (this game
+  keeps square pixels, so a wide picture is wider, not stretched).
+- In a window, the pointer is hidden only over the game, not over the menu bar or other windows.
+- The installer: Stop is greyed out once the last step (Finish) begins, so a Stop can no longer report a rollback after
+  the new version is in place; it refuses (or waits for) a running game before it changes the app or moves the
+  settings; if only the record of a rebuild cannot be written, the game stays in place and the installer says so.
+- More engine fixes from the Sorcerer's Stone port's review (PORTING 3w): the recompiler keeps the flags of a shift
+  or rotate by a count of 0 (none in this game), the guest's millisecond clock only moves forward also over long
+  gaps, an event's hand-off ends only on a real waiter, a pad-replay row with junk after it is refused, the hitch log
+  measures per frame period, more texture formats are decoded (bump maps; not seen in this game so far).
+- Test replays (proof runs only) no longer leave their recording on a slow disk or a busy Mac: the stream reader's
+  poll and the loaders' callbacks are now seen done on the same frame as in a quiet run (PORTING 3y). The seeded test
+  recording replays identically at 8x beside ten busy loops and with a forced 20 ms disk delay. Normal play is unchanged.
+- The game plays exactly as on 0.2.0: the owner's recordings and the seeded test recordings replay the same way (the
+  owner's first recording still only to tick 3856, as on 0.2.0 and on its own build: PORTING 3y).
 
 ## 0.2.0 (2026-12-20)
 

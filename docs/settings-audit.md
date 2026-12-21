@@ -43,6 +43,12 @@ Back still read "Not checked yet" in the table.
 Rows the game does not get: **Detail Distance** (no LOD table), **LFE** (section 3), **Frame rate** (the game already
 presents every vblank), **Square Pixels** (stays on, no row).
 
+**Only changes are stored (2026-12-21, PORTING 3x).** settings.ini holds a row only when the player chose it and it
+differs from the row's default when saved; untouched rows (Resolution Scale above all) follow their defaults on each
+start (`game_table`: a quit with nothing changed stores no `HPCOS_SCALE`; the next start on a 1080p display takes
+2.5x). Rows and choices are unchanged. The scale labels and help now give the width drawn for the Picture shape with
+Square Pixels on (always on here): "3x  2560×1440  2K" at 16:9, "4x  2560×1920  2K" at 4:3.
+
 ## 3. Sound routing
 
 `RECOMP_APU_BIN_STATS=1` over the logos, the intro, the opening cutscenes and play: busy bins 0 and 1 (front), 2
