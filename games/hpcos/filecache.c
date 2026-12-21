@@ -106,36 +106,52 @@ void hpcos_fc_hooked(void)
         __atomic_store_n(&g_owner, 0, __ATOMIC_RELEASE);
 }
 
-/* The loaders' callbacks only (not the stream reader's chunks), for the load sync's wait after a hook (below). */
-static int g_loader_out;
-static _Thread_local int t_loader_before = -1;
+/* The loaders' callbacks only (not the stream reader's chunks), by request handle, for the load sync's wait after a
+ * hook (below). The worker calls the callbacks, the game thread hooks them: under a mutex. */
+static HpcosLoaderSet g_loader_open;
+static pthread_mutex_t g_loader_mu = PTHREAD_MUTEX_INITIALIZER;
 
-void hpcos_fc_callback_out(uint32_t cb)
+static int is_loader_cb(uint32_t cb) { return hpcos_fc_tracked_cb(cb) && cb != 0x001136C0u; }
+
+void hpcos_fc_callback_out(uint32_t request, uint32_t cb)
 {
     if (hpcos_fc_tracked_cb(cb))
         __atomic_add_fetch(&g_pending, 1, __ATOMIC_ACQ_REL);
-    if (hpcos_fc_tracked_cb(cb) && cb != 0x001136C0u)
-        t_loader_before = __atomic_fetch_add(&g_loader_out, 1, __ATOMIC_ACQ_REL);
+    if (is_loader_cb(cb)) {
+        pthread_mutex_lock(&g_loader_mu);
+        hpcos_loader_set_add(&g_loader_open, request);
+        pthread_mutex_unlock(&g_loader_mu);
+    }
 }
 
-void hpcos_fc_loader_in(void)
+void hpcos_fc_loader_in(uint32_t request)
 {
-    __atomic_sub_fetch(&g_loader_out, 1, __ATOMIC_ACQ_REL);
+    pthread_mutex_lock(&g_loader_mu);
+    hpcos_loader_set_remove(&g_loader_open, request);
+    pthread_mutex_unlock(&g_loader_mu);
 }
 
-/* Proof runs, after a loader hooked its callback (hooks.c sub_00112E20): wait until the callback has run, so the pass
- * that first sees the loader's next state does not follow the host. At full speed the read is done and the callback
- * called inside the hook or right after it, in the same pass (traced 2026-12-21: the Burrow's second cutscene's
- * loads at ticks 1593-1601); with a slow disk (HPCOS_FC_DELAY_US=20000) or a busy Mac it came passes later and the
- * cutscene started a step late (rec3 at tick 1601, camera mode 7 against 0). Compared with the count before this hook,
- * so a callback that never comes costs one wait (1.5 s at most), not every later one. */
-void hpcos_fc_loader_sync(void)
+static int loader_open(uint32_t request)
 {
-    int before = t_loader_before, n = 0;
-    t_loader_before = -1;
-    if (before < 0)
+    int r;
+    pthread_mutex_lock(&g_loader_mu);
+    r = hpcos_loader_set_has(&g_loader_open, request);
+    pthread_mutex_unlock(&g_loader_mu);
+    return r;
+}
+
+/* Proof runs, after a loader hooked its callback (hooks.c sub_00112E20): wait until that request's callback has run,
+ * so the pass that first sees the loader's next state does not follow the host. At full speed the read is done and
+ * the callback called inside the hook, in the same pass (traced 2026-12-21: the Burrow's second cutscene's loads at
+ * ticks 1593-1601); with a slow disk (HPCOS_FC_DELAY_US=20000) or a busy Mac it came passes later and the cutscene
+ * started a step late (rec3 at tick 1601, camera mode 7 against 0). A callback that never comes costs one wait
+ * (1.5 s at most, logged); its handle stays in the set until it is reused or dropped. */
+void hpcos_fc_loader_sync(uint32_t request, uint32_t cb)
+{
+    int n = 0;
+    if (!is_loader_cb(cb))
         return;
-    while (__atomic_load_n(&g_loader_out, __ATOMIC_ACQUIRE) > before && hpcos_sync_wait(n++, "loader read"))
+    while (loader_open(request) && hpcos_sync_wait(n++, "loader read"))
         ;
 }
 
@@ -234,19 +250,17 @@ int hpcos_sync_wait(int n, const char *what)
     return 1;
 }
 
-/* The stream reader's poll (0x1138B0, hooks.c) in proof runs: the same wait, from the step after the stream's first poll
- * on (hpcos_logic.h hpcos_stream_poll_waits). Without it the step that first saw a stream done followed the host: a
- * slow disk (HPCOS_FC_DELAY_US=20000) or a busy Mac let the Burrow's second cutscene start a step late (rec3 at tick
- * 1601, camera mode 7 against 0, 2026-12-21). The poll holds the stream reader's lock (0x54ADFC) only inside the call,
- * so the wait between two polls holds none of the game's. */
-int hpcos_stream_sync_wait(uint32_t stream, int n)
+/* The stream reader's poll (0x1138B0, hooks.c) in proof runs: what a quiet run sees (hpcos_logic.h
+ * hpcos_stream_poll_sync): HPCOS_STREAM_FIRST (answer "not done"), _WAIT (wait as the status poll does until the read
+ * is done) or _GAME (the game's own answer; also with the load sync off). Without it the step that first saw a stream
+ * done followed the host. The poll holds the stream reader's lock (0x54ADFC) only inside the call, so the wait between
+ * two polls holds none of the game's. */
+int hpcos_stream_sync(uint32_t stream)
 {
     static HpcosStreamSync z;
     if (!hpcos_sync_loads_on() || !on_game_thread())
-        return 0;
-    if (n == 0 && !hpcos_stream_poll_waits(&z, stream, sl_race_steps()))
-        return 0;
-    return hpcos_sync_wait(n, "stream read");
+        return HPCOS_STREAM_GAME;
+    return hpcos_stream_poll_sync(&z, stream, sl_race_steps());
 }
 
 /* ---- loader callbacks ---- */

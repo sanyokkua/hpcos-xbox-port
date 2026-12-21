@@ -151,24 +151,42 @@ int main(void)
     /* the APU on the game's presents: with the load sync (proof runs) unless HPCOS_APU_LOCK=0; =1 forces it */
     CHECK(hpcos_apu_lock_on(NULL, 1) && hpcos_apu_lock_on("", 1) && hpcos_apu_lock_on("1", 1));
     CHECK(!hpcos_apu_lock_on(NULL, 0) && !hpcos_apu_lock_on("0", 1) && hpcos_apu_lock_on("1", 0));
-    /* proof runs: a stream poll waits for its read once a world step has passed since the stream's first poll;
-     * the first poll and the polls of the same step (the level load's loop) get the game's answer */
+    /* proof runs: a stream's first poll says "not done", a poll from the next world step on waits for the read, the
+     * other polls of the first poll's step get the game's answer; before the first level start always the game's */
     {
         HpcosStreamSync z = {{0}};
-        CHECK(!hpcos_stream_poll_waits(&z, 0x400Fu, 1592));       /* its first poll */
-        CHECK(!hpcos_stream_poll_waits(&z, 0x400Fu, 1592));       /* the same step */
-        CHECK(hpcos_stream_poll_waits(&z, 0x400Fu, 1593));        /* the next step: wait for the read */
-        CHECK(hpcos_stream_poll_waits(&z, 0x400Fu, 1600));
-        CHECK(!hpcos_stream_poll_waits(&z, 0x3201u, 1));          /* a load's stream: every poll at its step */
-        CHECK(!hpcos_stream_poll_waits(&z, 0x3201u, 1));
-        CHECK(hpcos_stream_poll_waits(&z, 0x400Fu, 1601));        /* two streams in turn keep their own steps */
-        CHECK(hpcos_stream_poll_waits(&z, 0x3201u, 2));
-        for (unsigned i = 0; i < 20; i++)                          /* a full table drops the oldest stream */
-            CHECK(!hpcos_stream_poll_waits(&z, 0x5000u + i, 3000));
-        CHECK(!hpcos_stream_poll_waits(&z, 0x400Fu, 3001));       /* forgotten: a first poll again */
-        CHECK(hpcos_stream_poll_waits(&z, 0x5013u, 3001));
-        CHECK(!hpcos_stream_poll_waits(&z, 0x6000u, -1));         /* before the first level start: never */
-        CHECK(!hpcos_stream_poll_waits(&z, 0x6000u, -1));
+        CHECK(hpcos_stream_poll_sync(&z, 0x400Fu, 1592) == HPCOS_STREAM_FIRST);
+        CHECK(hpcos_stream_poll_sync(&z, 0x400Fu, 1592) == HPCOS_STREAM_GAME);
+        CHECK(hpcos_stream_poll_sync(&z, 0x400Fu, 1593) == HPCOS_STREAM_WAIT);
+        CHECK(hpcos_stream_poll_sync(&z, 0x400Fu, 1600) == HPCOS_STREAM_WAIT);
+        CHECK(hpcos_stream_poll_sync(&z, 0x3201u, 1) == HPCOS_STREAM_FIRST);   /* a level load's stream */
+        CHECK(hpcos_stream_poll_sync(&z, 0x3201u, 1) == HPCOS_STREAM_GAME);
+        CHECK(hpcos_stream_poll_sync(&z, 0x400Fu, 1601) == HPCOS_STREAM_WAIT); /* two streams keep their own steps */
+        CHECK(hpcos_stream_poll_sync(&z, 0x3201u, 2) == HPCOS_STREAM_WAIT);
+        for (unsigned i = 0; i < 20; i++)                                   /* a full table drops the oldest */
+            CHECK(hpcos_stream_poll_sync(&z, 0x5000u + i, 3000) == HPCOS_STREAM_FIRST);
+        CHECK(hpcos_stream_poll_sync(&z, 0x400Fu, 3001) == HPCOS_STREAM_FIRST);
+        CHECK(hpcos_stream_poll_sync(&z, 0x5013u, 3001) == HPCOS_STREAM_WAIT);
+        CHECK(hpcos_stream_poll_sync(&z, 0x6000u, -1) == HPCOS_STREAM_GAME);   /* before the first level start */
+        CHECK(hpcos_stream_poll_sync(&z, 0x6000u, -1) == HPCOS_STREAM_GAME);
+    }
+    /* the loaders' open requests: the wait after a hook ends on its own callback, not on a late earlier one */
+    {
+        HpcosLoaderSet s = {{0}, 0};
+        hpcos_loader_set_add(&s, 0x263A0u);                  /* A: its callback never came (timed out) */
+        hpcos_loader_set_add(&s, 0x263C0u);                  /* B hooked */
+        hpcos_loader_set_remove(&s, 0x263A0u);               /* A's late callback */
+        CHECK(hpcos_loader_set_has(&s, 0x263C0u));           /* B still waits */
+        hpcos_loader_set_remove(&s, 0x263C0u);
+        CHECK(!hpcos_loader_set_has(&s, 0x263C0u) && s.n == 0);
+        hpcos_loader_set_add(&s, 0x1u);
+        hpcos_loader_set_add(&s, 0x1u);                      /* a handle once only */
+        CHECK(s.n == 1);
+        hpcos_loader_set_remove(&s, 0x99u);                  /* an unknown callback changes nothing */
+        CHECK(s.n == 1);
+        for (unsigned i = 0; i < 20; i++)
+            hpcos_loader_set_add(&s, 0x100u + i);
+        CHECK(s.n == HPCOS_LOADER_SET_N && !hpcos_loader_set_has(&s, 0x1u) && hpcos_loader_set_has(&s, 0x113u));
     }
     /* Hor+: a horizontal half-angle widened by the picture's factor keeps its sign; tan grows by the factor */
     {

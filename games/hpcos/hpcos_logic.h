@@ -269,25 +269,62 @@ static inline int hpcos_apu_lock_on(const char *env, int sync_loads)
     return env && *env ? *env != '0' : sync_loads;
 }
 
-/* Proof runs (filecache.c): the stream reader's poll 0x1138B0 (0 while its 8 KB chunks are still read) waits for its
- * read once the world has stepped since the stream's first poll, so the step that first sees a stream done does not
- * follow the host's disk and load. At full speed a stream polled in the level is done at its second poll (the next
- * step; traced 2026-12-21), so that is what every run sees. The first poll and the polls of the same step (a level
- * load polls in a loop without world steps) keep the game's answer. A few streams are remembered, the oldest dropped. */
+/* Proof runs (filecache.c): the stream reader's poll 0x1138B0 (0 while its 8 KB chunks are still read) answers as a
+ * quiet run does, whatever the host's disk and load: the stream's first poll says "not done" (at full speed it is
+ * always 0: the first chunk has just been queued; traced 2026-12-21), a poll from the next world step on waits for the
+ * read (at full speed a stream polled in the level is done at its second poll, the next step), and the other polls of
+ * the first poll's step keep the game's answer (a level load polls in a loop without world steps). Before the first
+ * level start (step < 0) every poll keeps the game's answer. A few streams are remembered, the oldest dropped. */
 #define HPCOS_STREAM_SYNC_N 8
+enum { HPCOS_STREAM_GAME = 0, HPCOS_STREAM_WAIT = 1, HPCOS_STREAM_FIRST = 2 };
 typedef struct { uint32_t id[HPCOS_STREAM_SYNC_N]; long step[HPCOS_STREAM_SYNC_N]; unsigned used, next; } HpcosStreamSync;
 
-static inline int hpcos_stream_poll_waits(HpcosStreamSync *z, uint32_t stream, long step)
+static inline int hpcos_stream_poll_sync(HpcosStreamSync *z, uint32_t stream, long step)
 {
     unsigned i;
     if (step < 0)
-        return 0;
+        return HPCOS_STREAM_GAME;
     for (i = 0; i < z->used; i++)
         if (z->id[i] == stream)
-            return step > z->step[i];
+            return step > z->step[i] ? HPCOS_STREAM_WAIT : HPCOS_STREAM_GAME;
     i = z->used < HPCOS_STREAM_SYNC_N ? z->used++ : z->next++ % HPCOS_STREAM_SYNC_N;
     z->id[i] = stream;
     z->step[i] = step;
+    return HPCOS_STREAM_FIRST;
+}
+
+/* Proof runs (filecache.c): the loaders' requests whose callback has not run yet, by request handle, so the wait after
+ * a hook ends on its own callback, not on a late one of an earlier request. Full: the oldest is dropped. */
+#define HPCOS_LOADER_SET_N 16
+typedef struct { uint32_t id[HPCOS_LOADER_SET_N]; unsigned n; } HpcosLoaderSet;
+
+static inline int hpcos_loader_set_has(const HpcosLoaderSet *s, uint32_t id)
+{
+    unsigned i;
+    for (i = 0; i < s->n; i++)
+        if (s->id[i] == id)
+            return 1;
     return 0;
+}
+
+static inline void hpcos_loader_set_remove(HpcosLoaderSet *s, uint32_t id)
+{
+    unsigned i, j;
+    for (i = 0; i < s->n; i++)
+        if (s->id[i] == id) {
+            for (j = i + 1; j < s->n; j++)
+                s->id[j - 1] = s->id[j];
+            s->n--;
+            return;
+        }
+}
+
+static inline void hpcos_loader_set_add(HpcosLoaderSet *s, uint32_t id)
+{
+    if (hpcos_loader_set_has(s, id))
+        return;
+    if (s->n == HPCOS_LOADER_SET_N)
+        hpcos_loader_set_remove(s, s->id[0]);
+    s->id[s->n++] = id;
 }
 #endif
