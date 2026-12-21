@@ -98,7 +98,7 @@ setting says what it does, what you will see and what to watch out for. Every se
 | Page | Setting | Choices (default in bold) |
 |---|---|---|
 | Graphics | Display mode | Window, **Full Screen** (F11 also switches it) |
-| | Resolution Scale | 1x (640x480), 1.5x, **2x**, 2.5x, 3x, 4x, 5x, 6x, 7x, 8x; the help shows each size and the best step for your display |
+| | Resolution Scale | 1x (640x480), 1.5x, 2x, 2.5x, 3x, 4x, 5x, 6x, 7x, 8x, each with its size and tier ("4x  2560×1920  2K"); **the best step for your display, at most 7x** (see below) |
 | | Picture | 4:3 (the Xbox's), 16:9, **Screen** (your display's shape, up to 16:9) |
 | | Show FPS, FPS Corner, FPS Size | **Off**; Top left; Medium |
 | | Anti-Aliasing | Off, **On** |
@@ -112,6 +112,13 @@ setting says what it does, what you will see and what to watch out for. Every se
 | Tweaks | Skip Logo Movies | **Off**, On: no Warner Bros. and EA logos at the start (read at start: restart the game) |
 | | Skip Cutscenes | **Off**, On: press **Start** or **Back** in a cutscene and it runs to its end, about 4x as fast and muted, with a picture now and then |
 | Other | Game files, Saves, Logs; About; Reset all settings; Exit Game | |
+
+**Resolution Scale on the first start** is the smallest step that fills your display's height (a 16" MacBook Pro needs
+5x, a 1080p screen 2.5x, a 1440p screen 3x), but never above 7x: the highest step that kept 60 frames a second in every
+test run of the busiest scene measured on an M1 Pro (8x dropped frames there once). A slower Mac may need a lower step.
+If the display is not known it starts at 2x. The help under the setting names the best step for your display, or the
+best one for smooth 60 fps when your display would need more. Every step stays selectable; your choice is saved and kept, and Reset all goes back to the first-start step. The mouse pointer is hidden
+over the game and shows only while the settings menu is open.
 
 Skip Cutscenes leaves the game unchanged: the cutscene still runs every step, so the game is in exactly the same state after it
 as without the skip (checked step by step). A cutscene in two parts goes on into the second; choice prompts and the pause menu
@@ -163,7 +170,8 @@ If something breaks, the log (Other > Logs) says where; please attach it to an i
 
 ## Screenshots
 
-From the owner's play test of 0.2.0 on an M1 Pro (2026-12-20), Picture: Screen, 60 fps (the counter in the corner).
+From the owner's play test of 0.2.0 on an M1 Pro (2026-12-20), Picture: Screen, 60 fps (the counter in the corner); the
+Resolution Scale shot from a test run of 0.2.1 at its first-start step.
 
 | | |
 |---|---|
@@ -187,6 +195,8 @@ From the owner's play test of 0.2.0 on an M1 Pro (2026-12-20), Picture: Screen, 
 | The settings menu: Graphics | Controls: the pad, the keys, what each button does |
 | ![Tweaks: Skip Logo Movies and Skip Cutscenes](docs/screenshots/settings-tweaks.webp) | ![The main menu](docs/screenshots/main-menu.webp) |
 | Tweaks: Skip Logo Movies and Skip Cutscenes | The main menu |
+| ![The settings menu, Resolution Scale](docs/screenshots/settings-resolution-scale.webp) | |
+| The settings menu: Resolution Scale at the first-start step | |
 
 ## How it works
 

@@ -105,6 +105,7 @@ void set_value(const OverlayRow *r, int choice, bool save);
 
 void do_reset() {
   Core &c = C();
+  { int n = 0; overlay_game_rows(&n); }    // the game may set a default now (Resolution Scale: the display's best step)
   for (int i = 0; i < c.nrows; i++) {
     const OverlayRow &r = c.rows[i];
     if (r.n > 0 && (r.key || r.set)) set_value(&r, r.def, false);
@@ -934,6 +935,7 @@ __attribute__((weak)) void overlay_host_open_folder(const char *path) {
 }
 
 __attribute__((weak)) int overlay_host_display_pixels(int *, int *) { return 0; }   // unknown display
+__attribute__((weak)) void overlay_host_cursor(int) {}                          // SDL_ShowCursor alone
 
 }  // extern "C"
 

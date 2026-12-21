@@ -2,6 +2,14 @@
 
 ## 0.2.1 (unreleased)
 
+- The mouse pointer no longer stays in the middle of the picture: it is hidden over the game at once (also with a still
+  mouse, after the start, full screen, Cmd+Tab and a window size change) and shows only while the settings menu is open
+  (from the Sorcerer's Stone port; PORTING 3v).
+- Resolution Scale starts at the best step for your display (5x on a 16" MacBook Pro; 2x if the display is unknown),
+  at most 7x: the highest step that held 60 fps in every run of the busiest scene of the owner's session on an M1 Pro.
+  A saved choice is kept; Reset all goes back to this step.
+- Each Resolution Scale choice names its size and tier ("4x  2560×1920  2K"); the help names the best step for the
+  display or for smooth 60 fps. A choice too long for its box is drawn smaller instead of cut.
 - Engine fixes from the Sorcerer's Stone port (shared code, PORTING 3r):
   - Graphics: textures projected with a divide (PROJECT3D) are now divided like the Xbox does (this fixed the lake
     in the Sorcerer's Stone); bump-environment stages and textures with signed channels are emulated; a graphics

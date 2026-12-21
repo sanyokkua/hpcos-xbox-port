@@ -26,6 +26,13 @@ volatile int nv2a_vk_scale_pct, nv2a_vk_fxaa, nv2a_vk_aniso, nv2a_vk_square = 1;
 volatile int sl_fps60_want = -1;
 volatile int xbox_pad_vibration = 1;
 void xbox_pad_set_vibration(int on) { xbox_pad_vibration = on; }
+// the display the window is on (overlay.h), set by the test: 0 x 0 is an unknown display
+static int g_disp_w = 3456, g_disp_h = 2234;
+int overlay_host_display_pixels(int *w, int *h) {
+  if (!g_disp_w || !g_disp_h) return 0;
+  *w = g_disp_w; *h = g_disp_h;
+  return 1;
+}
 }
 
 static bool filled(const char *s) { return s && *s; }
@@ -41,6 +48,7 @@ int main() {
   char tmpl[] = "/tmp/game_table_test_XXXXXX";
   if (!mkdtemp(tmpl)) return 2;
   setenv("HOME", tmpl, 1);
+  unsetenv(OVERLAY_PREFIX "_PLAYER_DIR");                // the settings go to the throwaway HOME only
   core_load();
   core_init(0);
 
@@ -90,6 +98,52 @@ int main() {
     CHECK(sq->def == 1);
     sq->apply(0, 0);
     CHECK(nv2a_vk_square == 0);
+  }
+  // Resolution Scale starts at the best step for the display the game opens on (CoS: 480 lines, steps 1x 1.5x 2x 2.5x
+  // 3x 4x..8x; MacBook Pro 16" 3456x2234: 5x; a 1080p monitor: 2.5x), no higher than the game's smooth-60 cap
+  // (game.cmake GAME_SCALE_SMOOTH_MAX), at 2x when the display is unknown, and a saved choice is kept.
+  if (std::string(OVERLAY_PREFIX) == "HPCOS") {
+    CHECK(GAME_SCALE_SMOOTH_MAX == 7);                     // measured (settings-audit 6)
+    const int cap = GAME_SCALE_SMOOTH_MAX * 100;
+    auto capped = [cap](int pct) { return std::to_string(cap > 0 && pct > cap ? cap : pct); };
+    const OverlayRow *rs = find("Resolution Scale");
+    CHECK(rs && std::string(rs->values[rs->def]) == capped(500));
+    g_disp_w = 7680; g_disp_h = 4320;                      // an 8K display would need 8x: the cap holds it back
+    rs = find("Resolution Scale");
+    CHECK(rs && std::string(rs->values[rs->def]) == capped(800));
+    g_disp_w = 1920; g_disp_h = 1080;
+    rs = find("Resolution Scale");
+    CHECK(rs && std::string(rs->values[rs->def]) == capped(250));
+    g_disp_w = g_disp_h = 0;
+    rs = find("Resolution Scale");
+    CHECK(rs && std::string(rs->values[rs->def]) == capped(200));
+    if (rs && rs->visible) rs->visible();
+    CHECK(rs && std::string(rs->choices[1]) == "1.5x  960×720  HD");   // the label names the size and the tier
+    CHECK(rs && std::string(rs->choices[5]) == "4x  2560×1920  2K");
+    // a saved choice wins over the display's best step; with none saved the game starts at the best step
+    g_disp_w = 3456; g_disp_h = 2234;
+    std::string ini = settings_path();
+    std::system(("mkdir -p \"" + ini.substr(0, ini.rfind('/')) + "\"").c_str());
+    unsetenv("HPCOS_SCALE");
+    std::remove(ini.c_str());
+    core_load();
+    CHECK(std::to_string(nv2a_vk_scale_pct) == capped(500));
+    if (FILE *f = std::fopen(ini.c_str(), "w")) { std::fputs("HPCOS_SCALE=150\n", f); std::fclose(f); }
+    unsetenv("HPCOS_SCALE");
+    core_load();
+    CHECK(row_value(find("Resolution Scale")) == 1);
+    CHECK(nv2a_vk_scale_pct == 150);
+    // The first-run step is for the default Picture (Screen), the one Reset all goes back to, also when the game started
+    // with another: a 1600x1200 display is 1200 lines at Screen (4:3 there): 2.5x; 16:9 would be 900 lines: 2x.
+    g_disp_w = 1600; g_disp_h = 1200;
+    setenv("RECOMP_SCREEN", "fit", 1);
+    menu_open();
+    core().sec = OV_OTHER; core().zone = ZONE_ROWS;
+    core().item = (int)items(OV_OTHER).size() - 1;
+    act(ACT_ACCEPT);                                        // All settings: Reset to default
+    CHECK(std::to_string(nv2a_vk_scale_pct) == capped(250));
+    menu_close();
+    unsetenv("RECOMP_SCREEN");
   }
   // the Picture row reaches the host live
   if (pic) {

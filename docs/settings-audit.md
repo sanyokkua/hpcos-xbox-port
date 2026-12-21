@@ -21,7 +21,7 @@ panel), macOS 27, branch `migrate/view`.
 | Row (key) | Choices, default | Code | Proof | Status |
 |---|---|---|---|---|
 | Display mode (`RECOMP_FULLSCREEN`) | Window, **Full Screen** | host | the shared host row; audit runs are in a window | partly: no live switch here |
-| Resolution Scale (`HPCOS_SCALE`) | 1x … 8x (with 1.5x, 2.5x), **2x** | renderer; help from the measured base | base `[GPU] surface … clip 640x480` (640×480 a step); live 2x → 1.5x → 1x: `[overlay] Resolution Scale = 1x  640×480`, `[MTL] rendering at 1x`, the help names "1x = 640×480 (SD). Best for this display (3456×2234 pixels): 5x"; back to 2x logged | proven |
+| Resolution Scale (`HPCOS_SCALE`) | 1x … 8x (with 1.5x, 2.5x), **the display's best step, at most 7x** (the smooth-60 cap, section 6; 2x if the display is unknown) | renderer; labels, help and the first-run step from `overlay/core/resolution_scale.cpp` (step-list functions) and the display's native pixels (read before the settings load) | base `[GPU] surface … clip 640x480` (640×480 a step); live 2x → 1.5x → 1x logged (`[overlay] Resolution Scale = …`, `[MTL] rendering at 1x`). First run (2026-12-21, no `settings.ini`, 16" MacBook Pro, full screen): `[MTL] rendering at 5x`, the row at `5x  3200×2400  4K` with "This is the best step for this display (3456×2234 pixels): the smallest step that fills its 2234 lines" (shot, README); Right gave `6x  3840×2880  4K`. `game_table`: 5x on 3456×2234, 2.5x on 1920×1080, 7x on 7680×4320 (capped), 2x unknown, a saved `HPCOS_SCALE=150` kept, Reset all gives the default Picture's step | proven |
 | Picture (`RECOMP_SCREEN`) | 4:3, 16:9, **Screen** | Hor+ in `view.c`, 2D by wideview | replay identical at 4:3, 16:9, 16:10 and Screen (12,000 steps); live Screen → 16:9 → 4:3 → 16:9 → Screen (`[apple] picture fit: 1.778`, `4:3: 1.333`, `screen: 1.547`), the play shots after each change show the wider view, HUD at the edges, round icons; movies with bars; the front end (legal screen, title, Options) 4:3 with bars at every shape, play at the row's shape (shots 2026-12-20); the in-play TO DO list's check boxes on the paper at Screen, 16:9 and 4:3; rec3 replay at Screen identical after both fixes; PORTING 3n | proven (the Burrow) |
 | Show FPS, FPS Corner, FPS Size | Off / Top left / Medium | renderer counter | shared rows, unchanged | as in the kit |
 | Anti-Aliasing (`HPCOS_FXAA`) | Off, **On** | post pass | unchanged from 0.1.x | as before |
@@ -88,4 +88,40 @@ The 14,227-step Burrow recording (rec3) replayed at each Resolution Scale, one r
 The lowest window at every scale (about 41.5 fps) is the same level load; stutters (flip over 33.4 ms) 12-17 per run
 at every scale, all at loads and cut changes. The process's resident memory stayed about 257 MB (ps; it does not count
 the GPU's buffers). Not measured: a slower Mac, the busiest later levels.
+
+## 6. The smooth-60 cap on the first-run Resolution Scale (2026-12-21, M1 Pro, 16" MacBook Pro)
+
+The first-run step is the display's best step but never above the highest step that held 60 fps in the busiest room of
+the owner's session: `GAME_SCALE_SMOOTH_MAX` in `games/hpcos/game.cmake` (a per-game value; the shared code takes it as
+a parameter). Method as in HP1: the owner2 recording (13,993 ticks; recorded at 8x with FXAA, 16x, Gamma Modern, Bloom,
+Picture Screen, Skip Cutscenes; replayed in a 1280×752 window) at one step at a time under the game lock, started only
+at a load average under 9 (other agents' builds and games ran on this Mac), `RECOMP_FRAME_CSV`, and a sampler of the
+step log's length on the same clock, so each frame maps to a world tick. Only windows where the world ran at about 60
+ticks a second count as play (cutscenes passed by Skip Cutscenes and loads run faster or slower). The busiest room is
+**ticks 4,500-6,000** (the second level, lv26), where one 8x run fell to 42 fps; ticks 12,300-12,900 (lv0) are the
+busiest at 8x otherwise. Threshold: p99 at most 17.5 ms and no second under 57 fps. Every replay below was IDENTICAL to
+the recording. Build: ux/overlay-sync on main 99cf748.
+
+| Scale | Run (load avg at start) | ticks 4,500-6,000: p95 / p99 ms, slowest second, seconds < 57 | ticks 12,300-12,900: p99 ms, slowest second |
+|---|---|---|---|
+| 3x | 1 (5.6) | 16.9 / 17.0, 59 fps, 0 of 25 | 17.0, 59 |
+| 4x | 1 (6.7) | 16.9 / 17.0, 59 fps, 0 of 24 | 16.9, 59 |
+| 4x | 2 (4.5) | 16.9 / 17.0, 59 fps, 0 of 25 | 17.0, 59 |
+| 5x | 1 (3.1) | 16.9 / 17.0, 59 fps, 0 of 25 | 17.0, 59 |
+| 5x | 2 (5.4) | 16.9 / 17.0, 59 fps, 0 of 24 | 17.0, 59 |
+| 5x | 3 (5.0) | 16.9 / 17.0, 60 fps, 0 of 25 | 16.9, 59 |
+| 6x | 1 (5.6) | 16.9 / 17.0, 59 fps, 0 of 24 | 17.0, 59 |
+| 6x | 2 (6.5) | 16.9 / 17.0, 59 fps, 0 of 24 | 17.0, 59 |
+| 7x | 1 (4.6) | 16.8 / 16.8, 59 fps, 0 of 25 | 16.8, 59 |
+| 7x | 2 (5.9) | 16.8 / 16.8, 59 fps, 0 of 25 | 17.0, 59 |
+| 8x | 1 (3.3) | 16.9 / 16.9, 59 fps, 0 of 25 | 17.0, 59 |
+| 8x | 2 (5.6) | **33.3 / 33.5, 42 fps, 11 of 26** (the world slowed to 52 ticks/s) | 16.9, 59 |
+| 8x | 3 (5.6) | 16.9 / 16.9, 59 fps, 0 of 25 | 17.0, 59 |
+
+Cap: **7x** (5x, 6x and 7x passed in every run; 8x failed once at normal load). The rec3 Burrow walk agrees: at 8x one
+second at 55 fps (ticks 1,500-2,400, p99 33.4 ms), at 5x and 2x none. Runs under heavy load (load average 13-42 with
+other agents' builds, games and a `yes` load test) fell to 35-45 fps at 8x in the same places; those are left out, as
+the Mac, not the step, set them. Lower steps (1x-2.5x) were not timed: they draw less than 3x. On the 16" MacBook Pro
+the cap does not bind (its best step is 5x); it holds back only displays that need 8x (more than 3,360 lines). Not
+measured: other Macs, full screen at 3456×2234 (the replays run in a window; the render scale sets the GPU cost).
 
