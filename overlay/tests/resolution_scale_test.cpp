@@ -55,6 +55,11 @@ int main() {
   CHECK(default_scale_choice(480, 4, 1, 3840, 2160, 4, 3) == 3);   // a 4x game on a 4K TV: its highest step
   CHECK(default_scale_choice(480, 8, 1, 0, 0, 4, 3) == 1);         // display unknown: the port's default
   CHECK(default_scale_choice(0, 8, 1, 2560, 1440, 4, 3) == 1);
+  // ... no higher than the game's measured cap for smooth 60 fps (0: no cap)
+  CHECK(default_scale_choice(480, 8, 1, 3456, 2234, 4, 3, 4) == 3);   // best 5x, capped at 4x
+  CHECK(default_scale_choice(480, 8, 1, 2560, 1440, 4, 3, 4) == 2);   // best 3x, under the cap
+  CHECK(default_scale_choice(480, 8, 1, 3456, 2234, 4, 3, 0) == 4);   // no cap
+  CHECK(default_scale_choice(480, 8, 3, 0, 0, 4, 3, 2) == 1);         // unknown display: the fallback, capped too
 
   // Step text
   CHECK(scale_step_text(640, 480, 1) == "1x = 640×480 (SD)");
@@ -113,8 +118,48 @@ int main() {
   CHECK(has(h, "8x, the highest step; the display has more lines."));
   h = scale_help(320, 240, 8, 8, 3840, 2160, 4, 3);
   CHECK(has(h, "This is the best step for this display (3840×2160 pixels): the highest step; the display has more lines."));
+  // capped: the display wants 5x, the game is smooth up to 4x
+  h = scale_help(1280, 480, 4, 8, 3456, 2234, 4, 3, 4);
+  CHECK(has(h, "4x = 5120×1920 (2K QHD 1440p). This is the best step for smooth 60 fps"));
+  CHECK(has(h, "5x to fill its 2234 lines"));
+  h = scale_help(1280, 480, 5, 8, 3456, 2234, 4, 3, 4);
+  CHECK(has(h, "Best for smooth 60 fps: 4x"));
+  CHECK(has(h, "Steps above 4x can drop frames"));
+  h = scale_help(1280, 480, 3, 8, 2560, 1440, 4, 3, 4);           // the cap does not bind: as without one
+  CHECK(has(h, "This is the best step for this display (2560×1440 pixels)"));
+  CHECK(!has(h, "smooth"));
   h = scale_help(640, 480, 1, 8, 0, 0, 4, 3);
   CHECK(has(h, "1x = 640×480 (SD). The display size is unknown"));
+
+  // A port's own step list with half steps (percent of the base), CoS's: 1x 1.5x 2x 2.5x 3x 4x .. 8x
+  const int st[] = {100, 150, 200, 250, 300, 400, 500, 600, 700, 800};
+  const int ns = (int)(sizeof(st) / sizeof(st[0]));
+  CHECK(scale_name(100) == "1x");
+  CHECK(scale_name(150) == "1.5x");
+  CHECK(scale_name(225) == "2.25x");
+  CHECK(scale_name(205) == "2.05x");
+  CHECK(scale_choice_label_pct(640, 480, 150) == "1.5x  960×720  HD");
+  CHECK(scale_choice_label_pct(640, 480, 250) == "2.5x  1600×1200  Full HD");
+  CHECK(scale_choice_label_pct(640, 480, 400) == scale_choice_label(640, 480, 4));
+  CHECK(default_scale_step(480, st, ns, 2, 3456, 2234, 16, 9) == 6);         // 2234 lines: 5x
+  CHECK(default_scale_step(480, st, ns, 2, 1920, 1080, 16, 9) == 3);         // 1080 lines: 2.5x = 1200
+  CHECK(default_scale_step(480, st, ns, 2, 0, 0, 16, 9) == 2);               // unknown: the fallback (2x)
+  CHECK(default_scale_step(480, st, ns, 2, 3456, 2234, 16, 9, 400) == 5);    // capped at 4x
+  CHECK(default_scale_step(480, st, ns, 2, 3456, 2234, 16, 9, 250) == 3);    // a half-step cap
+  CHECK(default_scale_step(480, st, ns, 6, 0, 0, 16, 9, 300) == 4);          // the fallback is capped too
+  h = scale_help_steps(640, 480, 250, st, ns, 1920, 1080, 16, 9);
+  CHECK(has(h, "2.5x = 1600×1200 (Full HD 1080p). This is the best step for this display (1920×1080 pixels)"));
+  h = scale_help_steps(640, 480, 150, st, ns, 1920, 1080, 16, 9);
+  CHECK(has(h, "Best for this display (1920×1080 pixels): 2.5x, the smallest step that fills its 1080 lines."));
+  h = scale_help_steps(640, 480, 400, st, ns, 3456, 2234, 16, 9, 400);
+  CHECK(has(h, "4x = 2560×1920 (2K QHD 1440p). This is the best step for smooth 60 fps"));
+  CHECK(has(h, "5x to fill its 1944 lines"));
+  h = scale_help_steps(640, 480, 500, st, ns, 3456, 2234, 16, 9, 250);
+  CHECK(has(h, "Best for smooth 60 fps: 2.5x"));
+  CHECK(has(h, "Steps above 2.5x can drop frames"));
+  // the whole-step functions are the step-list ones over 1x..max
+  const int whole[] = {100, 200, 300, 400, 500, 600, 700, 800};
+  CHECK(scale_help(1280, 480, 5, 8, 3456, 2234, 4, 3, 4) == scale_help_steps(1280, 480, 500, whole, 8, 3456, 2234, 4, 3, 400));
 
   return TEST_RESULT();
 }
