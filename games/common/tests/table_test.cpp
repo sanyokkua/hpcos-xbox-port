@@ -26,6 +26,7 @@ volatile int nv2a_vk_scale_pct, nv2a_vk_fxaa, nv2a_vk_aniso, nv2a_vk_square = 1;
 volatile int sl_fps60_want = -1;
 volatile int xbox_pad_vibration = 1;
 void xbox_pad_set_vibration(int on) { xbox_pad_vibration = on; }
+void game_settings_flush(void);   // options.cpp: the quit-time save
 // the display the window is on (overlay.h), set by the test: 0 x 0 is an unknown display
 static int g_disp_w = 3456, g_disp_h = 2234;
 int overlay_host_display_pixels(int *w, int *h) {
@@ -117,9 +118,21 @@ int main() {
     g_disp_w = g_disp_h = 0;
     rs = find("Resolution Scale");
     CHECK(rs && std::string(rs->values[rs->def]) == capped(200));
+    // the label names the size drawn for the Picture shape now and the tier: CoS keeps Square Pixels on, so 4:3 is
+    // 640 wide at 1x and 16:9 853 (the renderer's square grid); with the switch off the 640 would stay
+    setenv("RECOMP_SCREEN", "4:3", 1);
     if (rs && rs->visible) rs->visible();
-    CHECK(rs && std::string(rs->choices[1]) == "1.5x  960×720  HD");   // the label names the size and the tier
+    CHECK(rs && std::string(rs->choices[1]) == "1.5x  960×720  HD");
     CHECK(rs && std::string(rs->choices[5]) == "4x  2560×1920  2K");
+    setenv("RECOMP_SCREEN", "fit", 1);
+    nv2a_vk_scale_pct = 300;
+    if (rs && rs->visible) rs->visible();
+    CHECK(rs && std::string(rs->choices[4]) == "3x  2560×1440  2K" && std::string(rs->see).rfind("3x = 2560×1440", 0) == 0);
+    nv2a_vk_square = 0;
+    if (rs && rs->visible) rs->visible();
+    CHECK(rs && std::string(rs->choices[4]) == "3x  1920×1440  2K" && std::string(rs->see).rfind("3x = 1920×1440", 0) == 0);
+    nv2a_vk_square = 1;
+    unsetenv("RECOMP_SCREEN");
     // a saved choice wins over the display's best step; with none saved the game starts at the best step
     g_disp_w = 3456; g_disp_h = 2234;
     std::string ini = settings_path();
@@ -133,6 +146,21 @@ int main() {
     core_load();
     CHECK(row_value(find("Resolution Scale")) == 1);
     CHECK(nv2a_vk_scale_pct == 150);
+    // an untouched step is not stored by a quit (game_settings_flush), so it follows the next display
+    std::remove(ini.c_str());
+    unsetenv("HPCOS_SCALE");
+    core_load();
+    game_settings_flush();
+    std::string text;
+    if (FILE *f = std::fopen(ini.c_str(), "r")) { char b[4096]; size_t n = std::fread(b, 1, sizeof b, f); text.assign(b, n); std::fclose(f); }
+    CHECK(text.find("HPCOS_SCALE=") == std::string::npos);
+    CHECK(text.rfind("; Harry Potter Chamber of Secrets\n", 0) == 0);
+    g_disp_w = 1920; g_disp_h = 1080;                        // a 1080p display: 2.5x
+    unsetenv("HPCOS_SCALE");
+    core_load();
+    CHECK(row_value(find("Resolution Scale")) == 3 && nv2a_vk_scale_pct == 250);
+    g_disp_w = 3456; g_disp_h = 2234;
+    unsetenv("HPCOS_SCALE");
     // The first-run step is for the default Picture (Screen), the one Reset all goes back to, also when the game started
     // with another: a 1600x1200 display is 1200 lines at Screen (4:3 there): 2.5x; 16:9 would be 900 lines: 2x.
     g_disp_w = 1600; g_disp_h = 1200;

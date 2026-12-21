@@ -145,21 +145,23 @@ static OverlayRow g_rows[] = {
 };
 
 // Read every frame (a dynamic row that is always visible): each step's size in its choice, and the chosen step's size
-// and tier and the best step for the display the window is on in "What you will see".
+// and tier and the best step for the display the window is on in "What you will see". The sizes are what the renderer
+// draws for the Picture shape now: Square Pixels stays on in this game (no row), so 16:9 at 1x is 853×480; the switch
+// is passed as it is, so the labels stay right if that changes.
 static int scale_row_update(void) {
   static std::string labels[N_SCALE], see;
   scale_steps();
-  for (int i = 0; i < N_SCALE; i++) {
-    labels[i] = scale_choice_label_pct(BASE_W, BASE_H, k_scale_pct[i]);
-    k_hpcos_scale[i] = labels[i].c_str();
-  }
-  int dw = 0, dh = 0, aw = 4, ah = 3, chosen = 0;
+  int dw = 0, dh = 0, aw = 4, ah = 3, chosen = 0, square = nv2a_vk_square != 0;
   if (!overlay_host_display_pixels(&dw, &dh)) dw = dh = 0;
   picture_shape(std::getenv("RECOMP_SCREEN"), dw, dh, &aw, &ah);   // the Picture now
+  for (int i = 0; i < N_SCALE; i++) {
+    labels[i] = scale_choice_label_pct(BASE_W, BASE_H, k_scale_pct[i], aw, ah, square);
+    k_hpcos_scale[i] = labels[i].c_str();
+  }
   for (int i = 0; i < N_SCALE; i++)
     if (k_scale_pct[i] == nv2a_vk_scale_pct) chosen = i;
   see = scale_help_steps(BASE_W, BASE_H, k_scale_pct[chosen], k_scale_pct, N_SCALE, dw, dh, aw, ah,
-                         GAME_SCALE_SMOOTH_MAX * 100);
+                         GAME_SCALE_SMOOTH_MAX * 100, 60, square);
   g_rows[ROW_SCALE_AT].see = see.c_str();
   return 1;
 }
