@@ -23,6 +23,10 @@
   bounds check on the GPU's semaphore, signed cube textures.
 - Build: a lift that was stopped half way is lifted again instead of being built, and `GAME_XBE` may be a path
   relative to the repository.
+- Test replays (proof runs only) no longer leave their recording when the Mac is busy: the sound chip's clock now
+  follows the game's frames there, so a sound ends on the same frame in every run (PORTING 3u). The owner's second
+  play-test recording replays identically under load and with a forced 500 ms stall. `HPCOS_APU_LOCK=0` turns it off;
+  normal play is unchanged. New research switch: `HPCOS_RAND_TRACE`.
 - The game plays exactly as on 0.2.0: the owner's recordings and the seeded test recordings replay the same way.
 
 ## 0.2.0 (2026-12-20)

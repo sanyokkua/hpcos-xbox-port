@@ -20,7 +20,7 @@ This is **not** HP1's engine (HP1 Xbox is Warthog, XDK 5659). Only the platform 
 | Installer, DMG | kit SwiftUI installer; headless install / Stop / Remove and the upgrade from a 0.1.3 folder (saves moved, changed settings kept) checked |
 | Tweaks | Skip Logo Movies done; Skip Cutscenes rewritten: off by default, identical to no skip (step log), about 4x |
 | Picture, pause, rows | done: Hor+ (Screen default), the game's pause from the menu, Exit Game, all rows; 2D fixes at wide pictures in work |
-| Owner play test | 2026-12-20, 52 min up to the flying lesson, 9/10: slow motion in two shops (fixed: per-vertex CPU work, 3q), two 2D spots (fixed, 3n), Skip Cutscenes now replay-deterministic (load gap and APU clock tied to the skip, 3o); owner1 itself still splits at tick 3857 (a sound state in the live run, not found); PORTING section 7 |
+| Owner play test | 2026-12-20, 52 min up to the flying lesson, 9/10: slow motion in two shops (fixed: per-vertex CPU work, 3q), two 2D spots (fixed, 3n), Skip Cutscenes now replay-deterministic (load gap and APU clock tied to the skip, 3o); owner1 itself still splits at tick 3857 (not the APU clock, the wide view or the pass counters; not found); owner2 now replays identically on a busy Mac too (APU lock, 3u); PORTING section 7 |
 
 ## Layout
 

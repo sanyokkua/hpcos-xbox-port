@@ -900,6 +900,74 @@ allocation failure; not seen; left as is).
 Not done: the runtime's own thread-locals on the kernel-call path; the 4x and 8x settings (only 1x was timed). Not
 built here: the Windows-only kernel tests and the conformance harness the HP1 commits touch.
 
+## 3u. A replay that left its recording only on a busy Mac: the APU's wall clock (2026-12-21, 0.2.1 unreleased)
+
+**Symptom.** owner2 (13,993 ticks, 3 level starts) replayed identically on a quiet Mac, but every replay started while
+other sessions ran three or four games (load 10-16) split at step-log line 5870 (level 26, tick 5097), only the
+Eurocom pair (`eu`) differing, with the same values each time (3t). Not the build: v0.2.0 split the same way.
+
+**Reproduced on purpose.** `yes` x12 (load 15) and two other replays plus `yes` x8 (load 25-45) did not split it on
+main: CPU load alone does not slow the game enough. A host stall does, every time: `HPCOS_STALL=5070:500` (500 ms after
+tick 5070 of each level) on main: DIFFER at tick 5098 of level 26, `eu` only; `HPCOS_STALL=5080:300` on main under
+the other sessions' load (12-22): DIFFER at tick 271 of level 26 (camera mode 7 against 0).
+
+**Found** with a new research switch, `HPCOS_RAND_TRACE=<file>` (devtools.c: every draw of the pair with the world
+step, the return address, the thread and the value). The quiet replay and the stalled one drew the same sequence up to
+world step 5386, where the stalled one drew four more times from 0x4165C: the sound emitters' update 0x415A0, which
+polls its sound's end (0x1D230 -> the sound library 0x116F30) and then draws the next sound from the pair (the same
+path Skip Cutscenes had to tie to its passes, 3o). All draws came from the game thread. The APU runs on the wall
+clock; the step lock paces the passes to 59.94 Hz but a pass that comes late (a stall, a busy host) is not caught up,
+so after it the APU is that far ahead of the passes and a sound ends some passes earlier. On a quiet Mac the passes
+keep up with the wall clock and the sound ends on the same pass as in the recording.
+
+Nothing of HP1's kind (its PORTING 3u: a loading screen presenting and reading the pad from another thread) is in this
+game: Swap 0x134D70 has three callers (the main loop 0x13272, the fatal-error loop 0x16F0F, the movie player 0x18CE3)
+and the pad poll 0x193E0 two (the main loop, the movie player); the loading screen (its noise textures, 0x1B7B0) is
+drawn by main-loop passes.
+
+**Fix (proof runs only):** `HPCOS_APU_LOCK`, on by default with the load sync (so with `HPCOS_SEED`, in every
+`tools/record_play.sh` run), `=0` off. From the first level start to the end of the run the APU's clock is the game's,
+as in the skip (`mcpx_apu_ff_*`): each main-loop pass's end, shown or hidden, moves it on 1/59.94 s and waits until the
+APU has produced it (guest lock released, 1 s at most; no wait while the game thread holds a guest lock). A sound then
+lasts as many passes whatever the host does. Skip Cutscenes leaves the clock to the lock while it is on. A movie (the
+player 0x18D40) presents through the video overlay, not Swap, and its decoder waits for its sound, so the lock is off
+while one plays (no movie plays after a level start in this game's normal path; review finding). The log says
+`[sync] the APU on the game's presents from world step N`. Normal play is unchanged (the lock never starts without the
+load sync); in proof runs the sound slows down with the game when the host is late.
+
+**World steps of proof runs: unchanged** for every recording tried (they were made at full speed, where wall clock and
+passes agree); `HPCOS_APU_LOCK=0` gives the old behaviour for a recording made on a busy Mac, if one ever needs it.
+
+**Proof** (`tools/record_play.sh --replay`, `cp -c` copies of the recordings, the branch build; load averages are the
+Mac's, other sessions ran games at the same time for most of it):
+
+| Run | main 9226934 (or main + the trace switch) | branch (b484f27, then 3a1c2c6 with the movie change) |
+|---|---|---|
+| owner2, `HPCOS_STALL=5070:500` | DIFFER at tick 5098 of level 26 (`eu` only) | IDENTICAL (1 + 1; load 26-31) |
+| owner2, `HPCOS_STALL=5080:300` | DIFFER at tick 271 of level 26 (camera mode; load 12-22) | IDENTICAL (load 20-27) |
+| owner2, no stall | IDENTICAL (load 5-7; and with `yes` x12, load 15) | IDENTICAL (2 + 2; load 7-21) |
+| owner2, two rec3 replays at 4x and `yes` x8 beside it | IDENTICAL (load 12-29: this load did not split main) | IDENTICAL (2 + 2; load 12-45) |
+| rec3 at 1x (`HPCOS_SCALE=100`, 14,227 ticks) | | IDENTICAL |
+| rec-ffskip (10,014 ticks, Skip Cutscenes) | | IDENTICAL |
+| owner1 (221,794 ticks) | differs at tick 3857 | differs at tick 3857, the same values (5 runs: Screen x2, 4:3, `HPCOS_SEED_PASSES` 880 and 2000) |
+
+ctest 28 of 28 (`test_hpcos_logic` with `hpcos_apu_lock_on`), lifter tests 674, repo Python OK (6 skipped),
+`tests/shared_neutral.sh` ok, `tools/publish_check.sh` PASS.
+
+**owner1** (221,794 ticks, the owner's first play test, build ee2a56c) still differs at tick 3857 with the same values
+on this build, at Picture 4:3 too (no wide view, so not the Hor+ take-back of 3n), so this is another cause. The trace:
+the replay draws three times from 0xC01DA (0xC0140, an entity's render callback that spawns from a pool, 0x1E060, and
+then draws) before the step line of tick 3857, the recording had drawn once more by then. The pass counters are not it either (`HPCOS_SEED_PASSES=880` and `=2000`: the same
+split). owner1 is identical up to tick 3856; its cause is still not found (its recording build did not log the pass
+counters or the sound states, so the live run cannot be compared further).
+
+**Review** (Codex gpt-6.2-sol, high, read-only): the movie hang (fixed above) and the skip's guest-lock pass that did
+not move the lock's clock (fixed). Left as they are: guest audio work (the DirectSound interrupt, voice-list edits from
+other guest threads) runs while the APU produces the pass's blocks, and the last block's interrupt may still be pending
+when the pass goes on, so a sound's end is tied to the passes by the produced blocks, not proven for every interrupt;
+a start that times out (100 ms) still turns the lock on (logged). No issue found in the guest-lock hand-off or in
+Skip Cutscenes' ownership of the clock.
+
 ## 4. Port features (0.2.0)
 
 - **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.
@@ -955,6 +1023,8 @@ Room. No level of its own for the cellar was found in the table (it is likely a 
 | `HPCOS_PAD_STEPS=<step>:<buttons>:<steps>,...`, `HPCOS_PAD_FROM=<n>` | scripted pad by world step; from the n-th level start |
 | `HPCOS_SEED=<hex>` | both generators seeded at the level init; turns on `HPCOS_SYNC_LOADS` |
 | `HPCOS_SYNC_LOADS=0\|1` | the game thread's read polls wait for their reads (3m) |
+| `HPCOS_APU_LOCK=0\|1` | the APU's clock on the game's passes from the first level start (on with the load sync) (3u) |
+| `HPCOS_RAND_TRACE=<file>` | every draw of the Eurocom pair: world step, caller, thread, value (3u) |
 | `HPCOS_STALL=<step>:<ms>`, `HPCOS_SHOT_STEPS=<s,...>` + `HPCOS_SHOT_DIR` | a host stall / pictures at world steps |
 | `HPCOS_PROBE_FLIP=1` | present intervals and late flips |
 | `HPCOS_REPLAY_AT_WARP=1` | start the replay's clock once the warped level is in play |
