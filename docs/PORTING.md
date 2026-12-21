@@ -968,6 +968,62 @@ when the pass goes on, so a sound's end is tied to the passes by the produced bl
 a start that times out (100 ms) still turns the lock on (logged). No issue found in the guest-lock hand-off or in
 Skip Cutscenes' ownership of the clock.
 
+## 3v. Overlay from the HP1 port: the pointer, the first-run scale, tier names (2026-12-21, 0.2.1 unreleased)
+
+**Taken:** hp1-xbox-port main's overlay polish (its PORTING 3v): 2e9010b (pointer) and 9926b80 (tier names) as they
+are (`git am`; overlay/ and the Mac host were identical to HP1's before them); 62f3d3a and 86384b7 (first-run step,
+smooth-60 cap) adapted, because CoS has its own ten steps (1x, 1.5x, 2x, 2.5x, 3x, 4x ... 8x) and HP1 eight whole ones.
+
+**The mouse pointer stayed visible over the game.** Same cause as in HP1: SDL2 hides the pointer with cursor rects,
+which AppKit applies only on a mouse event, so a still mouse stayed in the picture after the start or full screen.
+The SDL adapter now tells the host (`overlay_host_cursor`), which hides it at once (`NSCursor
+setHiddenUntilMouseMoves:`) at the first tick, on each close of the menu and after focus or size changes.
+Proof on this game (16" MacBook Pro, `screencapture -C`, the pointer placed before the start and left still, mouse
+events posted with CGEvent): **before** (main 9226934, full screen) the pointer shows over the title at 10 s; **after**,
+full screen: hidden over the game at 10 and 18 s, shown with the menu open (still mouse and after a move), hidden after
+closing (still), after a move over the game and after a second close. In a window (the app active): hidden at 10 s,
+shown with the menu, hidden after closing. A window of an app that is not active keeps the pointer (macOS lets only the
+active app hide it; a game started from Finder is active). `sdl2_key_test` (ctest) checks the calls.
+
+**Resolution Scale started at 2x on every Mac; its help was a copy.** `options.cpp` had its own best-step loop over the
+ten steps. The shared `resolution_scale.cpp` now has step-list versions (steps in percent: `scale_name`,
+`scale_choice_label_pct`, `scale_step_text_pct`, `default_scale_step`, `scale_help_steps`); the whole-step functions
+HP1 uses are these over 1x..max (`resolution_scale_test` checks that they give the same text). CoS's row uses them:
+each choice names its size and tier ("1.5x  960×720  HD", "4x  2560×1920  2K"), the help the chosen step's tier and the
+best step for the display ("This is the best step for this display" when chosen), and `overlay_game_rows()` sets the
+row's default to the display's best step for the default Picture (Screen), at most `GAME_SCALE_SMOOTH_MAX` (game.cmake),
+2x when the display is unknown. The host reads the display before the settings load; a saved `HPCOS_SCALE` wins; 0.1.x
+values still at their 0.1 default are not migrated, so they get the best step too.
+
+**CoS's cap is 7x.** Measured as in HP1 (settings-audit section 6): the owner2 replay (the owner's session, recorded
+at 8x with Bloom, FXAA, 16x, Gamma Modern, Picture Screen; in a window) at one step at a time under the game lock at
+normal load, `RECOMP_FRAME_CSV`, and a sampler of the step log's length on the same clock, so frames map to world
+ticks. The busiest room is ticks 4,500-6,000 (the second level): 3x-7x held 60 fps there in every run (p99 16.8-17.0
+ms, no second under 59 fps); 8x held it in two runs of three and fell to 42 fps in one (p99 33.5 ms, the world slowed to
+52 ticks a second). Runs under heavy load (load average 13-42: other agents' builds, games and a `yes` load test) fell
+to 35-45 fps at 8x and are left out. On the 16" MacBook Pro the first run is 5x (the display's best step); the cap holds
+back only displays that need 8x.
+
+**After review (Codex):** the first-run step is for the default Picture, the one Reset all goes back to (it read the
+current Picture); Reset all asks the game for its defaults again (the display may have changed since the start); a
+choice wider than its box ("2.5x  1600×1200  Full HD") is drawn smaller instead of cut (shared `value_cell`); the capped
+help names a listed step and does not say a display past 8x is "filled"; the table test keeps to its own HOME
+(`HPCOS_PLAYER_DIR` unset). A second review: Reset all refreshes the defaults without replacing the row table the
+quit-time save may read; a cap below every step names the first step. Left as in HP1: the pointer is hidden at a menu close even when it is outside
+the window; the first-run step uses the display AppKit reports before the window opens (with two displays it can be the
+other one); in a very small window the longest choice can reach into the row's name.
+
+**Seen, not caused here:** one rec3 replay at 8x (load 5.8 rising to 9.4) left its recording at tick 1601 (camera mode
+7 against 0, the engine's random pair different), as owner2 did under load before 3u; four other rec3 replays on the same
+build (2x twice, 5x, 8x) and all 13 owner2 timing replays were IDENTICAL. The overlay changes do not touch the game's
+logic; the split is for the replay work (3u) to follow.
+
+**Checked:** ctest 29 of 29 (`game_table`: 5x on 3456×2234, 2.5x on 1920×1080, 2x unknown, a saved `HPCOS_SCALE=150`
+kept, Reset all with Picture 16:9 at start gives Screen's 2.5x on 1600×1200, 7x on 7680×4320); the lifter tests; Python tests;
+`installer/test.sh`; `tests/shared_neutral.sh`; `tools/publish_check.sh`; rec3 replayed IDENTICAL on the rebased
+build (at its own 2x, and at 8x, 5x and 2x in the timing runs); a 75-s smoke at the new default (5x, full screen)
+with its frame dumps looked at (the Burrow, its cutscene with subtitles); the Resolution Scale shot in the README.
+
 ## 4. Port features (0.2.0)
 
 - **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.
