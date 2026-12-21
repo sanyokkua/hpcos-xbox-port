@@ -21,4 +21,7 @@ set(GAME_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/xdk/xdk_hooks.c
 )
 set(GAME_OPTIONS_SRC ${GAME_DIR}/options.cpp)
+# The highest Resolution Scale step that held 60 fps in the busiest rooms of the owner's session (M1 Pro, the owner2
+# replay, docs/settings-audit.md section 6): every step did, so the first-run step is the display's best one. 0 = no cap.
+set(GAME_SCALE_SMOOTH_MAX 8)
 set(GAME_PAD_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/common/xbox_pad.cpp)
