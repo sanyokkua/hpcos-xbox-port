@@ -1016,13 +1016,133 @@ other one); in a very small window the longest choice can reach into the row's n
 **Seen, not caused here:** one rec3 replay at 8x (load 5.8 rising to 9.4) left its recording at tick 1601 (camera mode
 7 against 0, the engine's random pair different), as owner2 did under load before 3u; four other rec3 replays on the same
 build (2x twice, 5x, 8x) and all 13 owner2 timing replays were IDENTICAL. The overlay changes do not touch the game's
-logic; the split is for the replay work (3u) to follow.
+logic; the split is for the replay work (3u) to follow (found and fixed in 3y).
 
 **Checked:** ctest 29 of 29 (`game_table`: 5x on 3456×2234, 2.5x on 1920×1080, 2x unknown, a saved `HPCOS_SCALE=150`
 kept, Reset all with Picture 16:9 at start gives Screen's 2.5x on 1600×1200, 7x on 7680×4320); the lifter tests; Python tests;
 `installer/test.sh`; `tests/shared_neutral.sh`; `tools/publish_check.sh`; rec3 replayed IDENTICAL on the rebased
 build (at its own 2x, and at 8x, 5x and 2x in the timing runs); a 75-s smoke at the new default (5x, full screen)
 with its frame dumps looked at (the Burrow, its cutscene with subtitles); the Resolution Scale shot in the README.
+
+## 3w. Engine review fixes from the HP1 port (2026-12-21, 0.2.1 unreleased)
+
+hp1-xbox-port's engine review (its PORTING 3w, range 39ef497..13068b2), moved with `git am -3`. The shared engine was
+identical to HP1's 39ef497 before (`diff -r engine`), so every commit applied as it is; after them `engine/` is
+byte-identical to HP1's 13068b2.
+
+| HP1 item | Here |
+|---|---|
+| Lifter: a shift or rotate by CL that masks to 0 keeps the previous setter's flags (d4e139e, 4d11a83) | taken. 0 sites in this lift: the fresh relift's output (`build/gen/hpcos`) is byte-identical to main's, no `WARNING shift zero` line |
+| KeTickCount strictly forward, 64-bit samples, a lock that yields (4715e5b, 645c804) | taken; they replace this repo's first version (ba98b4b, the slot compared modulo 2^32) |
+| Guest span check: RAM starts at a fixed page (cfa8702) | taken (latent here too: only host threads call it) |
+| Wake hand-off ends only on a waiter the set found blocked (49c5d3e) | taken |
+| Step lock: a pad row with anything after its fields is refused (3f42751) | taken; the recordings here have no such rows (all replays below read their pad files as before) |
+| Hitch profiler limits per flip period (511f17b, fa199c3) | taken |
+| Texture decoders 0x3A/0x3B/0x3C, G8B8, R6G5B5 (b1502e6, 3dad5d5) | taken. Not seen in this game so far (no ripple-map format in the scripted runs; nothing changed in the shots of the smoke run) |
+| A note for signed channels read unsigned (a9b5d0b) | taken; no such line in any run below |
+| #DE logged, not delivered | as HP1 (no change); no `[DIV]` line in any run below |
+
+## 3x. Shared overlay and installer fixes from the HP1 port (2026-12-21, 0.2.1 unreleased)
+
+hp1-xbox-port's UX fixes (its PORTING 3x, range 13068b2..f35becf), moved with `git am -3 --exclude='games/*'`; the game
+side written here. After them `overlay/`, `installer/`, `engine/src/apple/` and the shared tests are HP1's f35becf
+except the two points below.
+
+- **settings.ini stores only what the player chose** and what differs from the row's default (f97a7ed, 74210e3,
+  af9a10c). In this game too the first-run Resolution Scale was frozen: a quit wrote every row, so the display's best
+  step was stored as a choice and a later display or default never reached it. The table test now checks that a
+  quit with nothing changed stores no `HPCOS_SCALE` line and that the next start on a 1080p display takes 2.5x. A
+  scale chosen in the menu is stored; put back to its default it is removed (`overlay_core_test`).
+- **The scale labels show the width drawn** (`render_width`, e788785). This game keeps Square Pixels on (no row), so at
+  16:9 the 640 columns become 853 a step: the 3x choice now reads "3x  2560×1440  2K" at 16:9 (it said 1920×1440) and
+  "1.5x  960×720  HD" at 4:3. `options.cpp` passes the Picture's shape and `nv2a_vk_square`; the table test checks
+  both switch states. The first-run step stays the default Picture's (Screen), as decided in 3v.
+- **One step-list version** (f90e3be): this repo had FlatOut's step-list functions from 3v (09ce51c), HP1 took them
+  from the same source with `smooth_fps`. The merged `resolution_scale.cpp` is HP1's plus this repo's review fix (a
+  cap below every step names the first step; its test kept). HP1's whole-step functions and tests pass unchanged on
+  it, and so do this game's.
+- **Left (review, Codex):** with two displays of different shapes and Picture Screen, the labels follow the window's
+  display while the renderer keeps the shape of the main display it read at the start (`picture_aspect` in
+  `mac_main.c` reads display 0); the label can then name another width than the one drawn. Shared host behaviour
+  (HP1 and FlatOut read it the same way); one display is unaffected.
+- **Pointer** (5e114a7): hidden only while it is over the game's picture (the key window's content), not over the
+  menu bar or another window.
+- **Installer** (a5017ec, 6f8612e, af9a10c): no Stop in Finish (greyed, the session refuses, a SIGKILL already armed is
+  called off), a run that ended with every step done is done even after a Stop, a record that cannot be written
+  after a rebuild keeps the files and says so. **install_steps.sh** (5983904): the Disc step and Finish refuse while
+  the game runs from the app being replaced; the App step waits for it (`PORT_GAME_WAIT`). **migrate_settings**
+  (3ee53ae): a write that fails after the backup is retried by the next install, then done once (test, this game's
+  key).
+
+## 3y. The last replay split under load: loads that finished on host time (2026-12-21, 0.2.1 unreleased)
+
+**Symptom.** After the APU lock (3u) one rec3 replay at 8x on a busy Mac (load 6-9) left its recording at tick 1601:
+camera mode 7 against 0 and the Eurocom pair different (3v). Tick 1601 is the first step of the Burrow's second
+cutscene: the replay started it a step late.
+
+**Reproduced on purpose:** a slow disk, `HPCOS_FC_DELAY_US=20000` (the file cache's worker waits 20 ms a request),
+splits rec3 at tick 1601 every time, with the same fields as the loaded 8x replay (camera mode 0 against 7). The
+pair trace (`HPCOS_RAND_TRACE`) of a quiet replay and the slow one agree to world step 1600, where the quiet one draws
+from the cutscene's spawns (0xC0202) and the slow one not yet. Pass counters are not it (`HPCOS_SEED_PASSES=5140`, the
+slow run's value: IDENTICAL).
+
+**Found** with `HPCOS_FC_TRACE=2` (every file-cache call with its world step), quiet against slow. Two things the load
+sync (3m, the status poll 0x1129D0) did not cover, both on the cutscene's way in:
+- The stream reader's poll 0x1138B0 (from 0x16641; 0 while its 8 KB chunks are still read on the worker). Quiet: a
+  stream polled in the level is done at its second poll, the next step (all seven in rec3: ticks 1027, 1283, ... 1593).
+  On a slow disk it is done steps later.
+- The boot loader's state machine (the cutscene's files, state [0x1BE8C8]): each state hooks a callback (0x163E0 ...
+  0x164C0) that the worker calls when the read is done, and the next state starts from it. Quiet: the callback is
+  called inside the hook, in the same pass (ticks 1593, 1594, 1595, 1597, 1598, ...). Slow: the hook at 1593, its
+  callback at 1596, every later state three steps late, so the cutscene's first step moved from 1601 to 1604.
+
+**Fix (proof runs only, with the load sync, so with `HPCOS_SEED`; `HPCOS_SYNC_LOADS=0` off):** each answers as a
+quiet run does. The stream poll (`hpcos_stream_poll_sync` in `hpcos_logic.h`, `filecache.c` `hpcos_stream_sync`):
+a stream's first poll says "not done" (at full speed it always is: its first chunk was just queued), a poll from the
+next world step on waits for the read, and the other polls of the first poll's step keep the game's answer (a level
+load polls in a loop without world steps; before the first level start every poll is the game's). After a loader
+hooks one of its callbacks, the game thread waits until that request's callback has run (`hpcos_fc_loader_sync`; the
+open requests by handle, `HpcosLoaderSet`, so a late callback of an earlier request cannot end the wait). Both wait
+as the status poll does: 1 ms steps with the guest lock released, 1.5 s at most (logged), never while the game thread
+holds a guest lock. Normal play is unchanged (the waits need the load sync, which needs `HPCOS_SEED`); the poll's
+answer is the game's there.
+
+**Proof** (`tools/record_play.sh --replay`, `cp -c` copies of the recordings, this branch; load averages are the
+Mac's, other sessions ran games and builds at the same time):
+
+| Run | before the fix (this branch at 1d97b01) | after (60074b6) |
+|---|---|---|
+| rec3, `HPCOS_FC_DELAY_US=20000` | DIFFER at tick 1601 (camera mode 0 against 7), 2 of 2; with only the stream poll synced (a first try) still 2 of 2 | IDENTICAL, 14,227 ticks, 2 of 2 (e3bc66f and 60074b6; `RECOMP_SMOKE_SECONDS` raised: the slow disk makes the run longer than rec3's own 270 s) |
+| rec3 quiet (2x, its own scale) | IDENTICAL (2 runs, load 6-10; one with the pass counters set to 5,140) | IDENTICAL, 14,227 ticks (load 13-19) |
+| rec3 at 8x, `yes` x10 beside it | | IDENTICAL 3 of 3 (load 8-34; other sessions ran their own `yes` loads and games too), and 3 of 3 on the first version of the fix (e3bc66f, load 10-39). Before: 1 split in 5 such replays on 0.2.1 main (3v); not retried before the fix, the slow disk above is the reproducible case |
+| owner2 (13,993 ticks) | | IDENTICAL, 13,993 ticks over 3 level starts (load 16-19; also on e3bc66f) |
+| rec-ffskip (10,014 ticks, Skip Cutscenes) | | IDENTICAL, 10,014 ticks (load 16-19; also on e3bc66f) |
+| owner1 (221,794 ticks) | identical up to tick 3856 | identical up to tick 3856, then the same split as before (tick 3857, the Eurocom pair only) |
+
+**owner1 is still not found.** Identical up to tick 3856 on this build, also with Skip Cutscenes off in the replay
+(the same values: the current skip is identical to no skip), with the recording's pass counters (2,893), and on the
+recording's own build ee2a56c (rebuilt 2026-12-21: the same split, the same values). Its file-cache trace near 3857
+has only the music streamer's reads (0x12F902, on the EA timer), no stream poll and no loader state. Ruled out so far
+(3o, 3u, here): the APU clock, the wide view, the pass counters, Resolution Scale, the stall points, the loads and
+streams, the build. Left: the live session itself. It was recorded with the first Skip Cutscenes (before 47a5f74 and
+ff40a87, 3o), one fast-forward from step 1034 to 3726, whose hidden passes and sound blocks ran on the wall clock;
+3o's trace says a sound of the entity callback 0xC0140 ended about two steps earlier in the recording. The recording build splits the same way on a quieter Mac (load 6-13) as under load, so it is not this replay's host timing either; owner1 stays a recording to compare up to tick 3856 only.
+
+**Checked (whole branch, 60074b6 + docs):** ctest 29 of 29 (`game_table`: the labels at 4:3 and 16:9 with and
+without Square Pixels, an untouched scale not stored; `test_hpcos_logic`: the stream and loader sync tables); the
+lifter tests (679 passed); Python tests (158, 6 skipped); `installer/test.sh` (143 tests); `tests/shared_neutral.sh`;
+`tools/switchaudit.py` (2 short tables, both in alias copies, as before); stubcheck 0 real stubs; a 75-s smoke with its
+frame dumps looked at (the Burrow yard, the house through the trees, the cutscene with "Beds empty! No note! Car
+gone!"). DMG 0.2.1 (`tools/make_dmg.sh`, `tests/dmg_no_game_code.sh` PASS: 349 files against 2,821 disc files).
+**Fresh install** (headless, throwaway HOME): done; two starts of the installed app with nothing changed, both at 5x
+on the 16" MacBook Pro's display, leave settings.ini with only its title line. **Upgrade from the released 0.2.0**
+(its own DMG and installer, a 0.2.0 run with Gamma Modern and 4x set, the owner1 session's saves put in, 319 files):
+Rebuild refused while the 0.2.0 game ran ("Quit Harry Potter Chamber of Secrets first (it is running), then press Try
+again.", the app untouched); after it quit, install exits 2 (already installed) and Rebuild is done; every save file
+identical, settings.ini untouched by the rebuild; the 0.2.1 app then renders at 4x, and its quit leaves only the
+changed rows (`RECOMP_FULLSCREEN=0`, `HPCOS_SCALE=400`, `RECOMP_GAMMA=modern`; 0.2.0 had written every row). A
+0.2.0 file whose scale was frozen at a step that is not this display's best stays a choice: 0.2.0 cannot tell.
+`tools/publish_check.sh` PASS.
 
 ## 4. Port features (0.2.0)
 
@@ -1078,7 +1198,7 @@ Room. No level of its own for the cellar was found in the table (it is likely a 
 | `HPCOS_PAD_RECORD=<file>`, `HPCOS_PAD_REPLAY=<file>` | pad 1 recorded / replayed read by read (3m; `tools/record_play.sh`) |
 | `HPCOS_PAD_STEPS=<step>:<buttons>:<steps>,...`, `HPCOS_PAD_FROM=<n>` | scripted pad by world step; from the n-th level start |
 | `HPCOS_SEED=<hex>` | both generators seeded at the level init; turns on `HPCOS_SYNC_LOADS` |
-| `HPCOS_SYNC_LOADS=0\|1` | the game thread's read polls wait for their reads (3m) |
+| `HPCOS_SYNC_LOADS=0\|1` | the game thread's read polls wait for their reads (3m), the stream poll and the loaders' callbacks answer as in a quiet run (3y) |
 | `HPCOS_APU_LOCK=0\|1` | the APU's clock on the game's passes from the first level start (on with the load sync) (3u) |
 | `HPCOS_RAND_TRACE=<file>` | every draw of the Eurocom pair: world step, caller, thread, value (3u) |
 | `HPCOS_STALL=<step>:<ms>`, `HPCOS_SHOT_STEPS=<s,...>` + `HPCOS_SHOT_DIR` | a host stall / pictures at world steps |
