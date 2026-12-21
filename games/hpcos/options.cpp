@@ -66,10 +66,9 @@ static void scale_steps(void) {
   for (int i = 0; i < N_SCALE; i++) k_scale_pct[i] = std::atoi(k_scale_v[i]);
 }
 
-// The picture's shape for the best step: the Picture row's choice (RECOMP_SCREEN; Screen follows the display up to
+// The picture's shape for the best step: a Picture choice (RECOMP_SCREEN's values; Screen follows the display up to
 // 16:9), as view.c widens it. The height is always the 3D's full height (Hor+).
-static void picture_shape(int dw, int dh, int *aw, int *ah) {
-  const char *s = std::getenv("RECOMP_SCREEN");
+static void picture_shape(const char *s, int dw, int dh, int *aw, int *ah) {
   std::string v = s ? s : "screen";
   if (v == "4:3") { *aw = 4; *ah = 3; return; }
   if (v == "fit" || dw <= 0 || dh <= 0 || (long)dw * 9 >= (long)dh * 16) { *aw = 16; *ah = 9; return; }
@@ -156,7 +155,7 @@ static int scale_row_update(void) {
   }
   int dw = 0, dh = 0, aw = 4, ah = 3, chosen = 0;
   if (!overlay_host_display_pixels(&dw, &dh)) dw = dh = 0;
-  picture_shape(dw, dh, &aw, &ah);
+  picture_shape(std::getenv("RECOMP_SCREEN"), dw, dh, &aw, &ah);   // the Picture now
   for (int i = 0; i < N_SCALE; i++)
     if (k_scale_pct[i] == nv2a_vk_scale_pct) chosen = i;
   see = scale_help_steps(BASE_W, BASE_H, k_scale_pct[chosen], k_scale_pct, N_SCALE, dw, dh, aw, ah,
@@ -209,11 +208,12 @@ void game_settings_flush(void) { ov::settings_save(); }
 // Resolution Scale starts at the best step for the display the game opens on, no higher than the step this game held
 // 60 fps at in its heaviest room (GAME_SCALE_SMOOTH_MAX, game.cmake), when the player has saved no choice
 // (settings.ini, or the 0.1 settings the installer moved; a saved value wins in the core). The host reads the
-// display before it loads the settings; an unknown display keeps 2x. Reset all goes back to this step too.
+// display before it loads the settings; an unknown display keeps 2x. Reset all goes back to this step too. The step
+// is for the default Picture (Screen), the one Reset all also goes back to: the settings are not read yet here.
 const OverlayRow *overlay_game_rows(int *count) {
   int dw = 0, dh = 0, aw = 4, ah = 3;
   if (!overlay_host_display_pixels(&dw, &dh)) dw = dh = 0;
-  picture_shape(dw, dh, &aw, &ah);
+  picture_shape("screen", dw, dh, &aw, &ah);
   scale_steps();
   g_rows[ROW_SCALE_AT].def = default_scale_step(BASE_H, k_scale_pct, N_SCALE, 2, dw, dh, aw, ah,
                                                 GAME_SCALE_SMOOTH_MAX * 100);

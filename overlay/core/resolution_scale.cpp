@@ -98,12 +98,15 @@ std::string scale_help_steps(int base_w, int base_h, int pct, const int *steps, 
   int at = recommended_step(base_h, lines, steps, n);
   if (at < 0) return s + " The display size is unknown, so no step is marked as best.";
   int best = steps[at];
+  for (int i = n - 1; smooth_cap_pct > 0 && i >= 0; i--)    // the cap names a step of this list: the highest under it
+    if (steps[i] <= smooth_cap_pct) { smooth_cap_pct = steps[i]; break; }
   std::string fills = base_h * best / 100 >= lines ? "the smallest step that fills its " + num(lines) + " lines."
                                                    : "the highest step; the display has more lines.";
   std::string disp = "this display (" + num(disp_w) + "×" + num(disp_h) + " pixels)";
   if (smooth_cap_pct > 0 && best > smooth_cap_pct) {        // the display wants more than the game keeps at 60 fps
     std::string cap = scale_name(smooth_cap_pct);
-    std::string need = disp + " would need " + scale_name(best) + " to fill its " + num(lines) +
+    std::string need = disp + " would need " + scale_name(best) +
+                       (base_h * best / 100 >= lines ? " to fill its " : ", the highest step, for its ") + num(lines) +
                        " lines, which drops frames in the busiest scenes.";
     if (pct == smooth_cap_pct) return s + " This is the best step for smooth 60 fps: " + need;
     s += " Best for smooth 60 fps: " + cap + "; " + need;

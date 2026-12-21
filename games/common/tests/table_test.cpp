@@ -48,6 +48,7 @@ int main() {
   char tmpl[] = "/tmp/game_table_test_XXXXXX";
   if (!mkdtemp(tmpl)) return 2;
   setenv("HOME", tmpl, 1);
+  unsetenv(OVERLAY_PREFIX "_PLAYER_DIR");                // the settings go to the throwaway HOME only
   core_load();
   core_init(0);
 
@@ -111,7 +112,7 @@ int main() {
     CHECK(rs && std::string(rs->values[rs->def]) == capped(250));
     g_disp_w = g_disp_h = 0;
     rs = find("Resolution Scale");
-    CHECK(rs && std::string(rs->values[rs->def]) == "200");
+    CHECK(rs && std::string(rs->values[rs->def]) == capped(200));
     if (rs && rs->visible) rs->visible();
     CHECK(rs && std::string(rs->choices[1]) == "1.5x  960×720  HD");   // the label names the size and the tier
     CHECK(rs && std::string(rs->choices[5]) == "4x  2560×1920  2K");
@@ -128,6 +129,17 @@ int main() {
     core_load();
     CHECK(row_value(find("Resolution Scale")) == 1);
     CHECK(nv2a_vk_scale_pct == 150);
+    // The first-run step is for the default Picture (Screen), the one Reset all goes back to, also when the game started
+    // with another: a 1600x1200 display is 1200 lines at Screen (4:3 there): 2.5x; 16:9 would be 900 lines: 2x.
+    g_disp_w = 1600; g_disp_h = 1200;
+    setenv("RECOMP_SCREEN", "fit", 1);
+    menu_open();
+    core().sec = OV_OTHER; core().zone = ZONE_ROWS;
+    core().item = (int)items(OV_OTHER).size() - 1;
+    act(ACT_ACCEPT);                                        // All settings: Reset to default
+    CHECK(std::to_string(nv2a_vk_scale_pct) == capped(250));
+    menu_close();
+    unsetenv("RECOMP_SCREEN");
   }
   // the Picture row reaches the host live
   if (pic) {

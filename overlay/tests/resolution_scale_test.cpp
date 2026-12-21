@@ -157,6 +157,12 @@ int main() {
   h = scale_help_steps(640, 480, 500, st, ns, 3456, 2234, 16, 9, 250);
   CHECK(has(h, "Best for smooth 60 fps: 2.5x"));
   CHECK(has(h, "Steps above 2.5x can drop frames"));
+  // a cap between two steps names the step under it; a display past the highest step is not "filled"
+  h = scale_help_steps(640, 480, 300, st, ns, 3456, 2234, 16, 9, 350);
+  CHECK(has(h, "This is the best step for smooth 60 fps"));
+  CHECK(!has(h, "3.5x"));
+  h = scale_help(640, 480, 4, 8, 7680, 4320, 16, 9, 4);
+  CHECK(has(h, "would need 8x, the highest step, for its 4320 lines"));
   // the whole-step functions are the step-list ones over 1x..max
   const int whole[] = {100, 200, 300, 400, 500, 600, 700, 800};
   CHECK(scale_help(1280, 480, 5, 8, 3456, 2234, 4, 3, 4) == scale_help_steps(1280, 480, 500, whole, 8, 3456, 2234, 4, 3, 400));

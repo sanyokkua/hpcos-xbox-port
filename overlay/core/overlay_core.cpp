@@ -105,6 +105,7 @@ void set_value(const OverlayRow *r, int choice, bool save);
 
 void do_reset() {
   Core &c = C();
+  c.rows = overlay_game_rows(&c.nrows);   // the game may set a default now (Resolution Scale: the display's best step)
   for (int i = 0; i < c.nrows; i++) {
     const OverlayRow &r = c.rows[i];
     if (r.n > 0 && (r.key || r.set)) set_value(&r, r.def, false);
