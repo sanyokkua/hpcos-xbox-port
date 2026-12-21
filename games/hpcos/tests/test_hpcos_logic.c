@@ -151,6 +151,25 @@ int main(void)
     /* the APU on the game's presents: with the load sync (proof runs) unless HPCOS_APU_LOCK=0; =1 forces it */
     CHECK(hpcos_apu_lock_on(NULL, 1) && hpcos_apu_lock_on("", 1) && hpcos_apu_lock_on("1", 1));
     CHECK(!hpcos_apu_lock_on(NULL, 0) && !hpcos_apu_lock_on("0", 1) && hpcos_apu_lock_on("1", 0));
+    /* proof runs: a stream poll waits for its read once a world step has passed since the stream's first poll;
+     * the first poll and the polls of the same step (the level load's loop) get the game's answer */
+    {
+        HpcosStreamSync z = {{0}};
+        CHECK(!hpcos_stream_poll_waits(&z, 0x400Fu, 1592));       /* its first poll */
+        CHECK(!hpcos_stream_poll_waits(&z, 0x400Fu, 1592));       /* the same step */
+        CHECK(hpcos_stream_poll_waits(&z, 0x400Fu, 1593));        /* the next step: wait for the read */
+        CHECK(hpcos_stream_poll_waits(&z, 0x400Fu, 1600));
+        CHECK(!hpcos_stream_poll_waits(&z, 0x3201u, 1));          /* a load's stream: every poll at its step */
+        CHECK(!hpcos_stream_poll_waits(&z, 0x3201u, 1));
+        CHECK(hpcos_stream_poll_waits(&z, 0x400Fu, 1601));        /* two streams in turn keep their own steps */
+        CHECK(hpcos_stream_poll_waits(&z, 0x3201u, 2));
+        for (unsigned i = 0; i < 20; i++)                          /* a full table drops the oldest stream */
+            CHECK(!hpcos_stream_poll_waits(&z, 0x5000u + i, 3000));
+        CHECK(!hpcos_stream_poll_waits(&z, 0x400Fu, 3001));       /* forgotten: a first poll again */
+        CHECK(hpcos_stream_poll_waits(&z, 0x5013u, 3001));
+        CHECK(!hpcos_stream_poll_waits(&z, 0x6000u, -1));         /* before the first level start: never */
+        CHECK(!hpcos_stream_poll_waits(&z, 0x6000u, -1));
+    }
     /* Hor+: a horizontal half-angle widened by the picture's factor keeps its sign; tan grows by the factor */
     {
         float h = 0.6067f, w = (16.0f / 9.0f) / (4.0f / 3.0f);

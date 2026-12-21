@@ -268,4 +268,26 @@ static inline int hpcos_apu_lock_on(const char *env, int sync_loads)
 {
     return env && *env ? *env != '0' : sync_loads;
 }
+
+/* Proof runs (filecache.c): the stream reader's poll 0x1138B0 (0 while its 8 KB chunks are still read) waits for its
+ * read once the world has stepped since the stream's first poll, so the step that first sees a stream done does not
+ * follow the host's disk and load. At full speed a stream polled in the level is done at its second poll (the next
+ * step; traced 2026-12-21), so that is what every run sees. The first poll and the polls of the same step (a level
+ * load polls in a loop without world steps) keep the game's answer. A few streams are remembered, the oldest dropped. */
+#define HPCOS_STREAM_SYNC_N 8
+typedef struct { uint32_t id[HPCOS_STREAM_SYNC_N]; long step[HPCOS_STREAM_SYNC_N]; unsigned used, next; } HpcosStreamSync;
+
+static inline int hpcos_stream_poll_waits(HpcosStreamSync *z, uint32_t stream, long step)
+{
+    unsigned i;
+    if (step < 0)
+        return 0;
+    for (i = 0; i < z->used; i++)
+        if (z->id[i] == stream)
+            return step > z->step[i];
+    i = z->used < HPCOS_STREAM_SYNC_N ? z->used++ : z->next++ % HPCOS_STREAM_SYNC_N;
+    z->id[i] = stream;
+    z->step[i] = step;
+    return 0;
+}
 #endif

@@ -11,10 +11,13 @@ void hpcos_mark_game_thread(void);
 int  hpcos_fc_trace(void);
 int  hpcos_sync_loads_on(void);
 int  hpcos_sync_wait(int n, const char *what);
+int  hpcos_stream_sync_wait(uint32_t stream, int n);   /* proof runs: the stream poll (filecache.c) */
 void hpcos_fc_request_alloc(void);
 void hpcos_fc_hooked(void);
 void hpcos_fc_callback_out(uint32_t cb);
 void hpcos_fc_callback_in(void);
+void hpcos_fc_loader_in(void);     /* a loader callback ran (hooks.c) */
+void hpcos_fc_loader_sync(void);   /* proof runs: after a loader hook, wait for its callback */
 int  hpcos_fc_pending(void);
 void hpcos_fc_pending_reset(void);
 void hpcos_fc_moves_on(void);
