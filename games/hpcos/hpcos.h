@@ -38,7 +38,8 @@ int  hpcos_cuts_hidden(void);
 void hpcos_cuts_pass_end(int hidden);
 void hpcos_cuts_loading(void);
 void hpcos_apu_lock_start(void);   /* proof runs: the APU on the game's presents from the first level start */
-void hpcos_apu_present(void);      /* a present out of the main loop's pass end (loading screen, movie) */
+void hpcos_apu_present(void);      /* a main-loop pass's end: the APU one console frame on */
+void hpcos_apu_movie(int playing); /* the movie player's start (1) and end (0): the lock off meanwhile */
 
 /* game addresses used by more than one file */
 #define HPCOS_SAVE_SLOT   0x0051DF64u   /* picked at New Game; -1: started without the save option */

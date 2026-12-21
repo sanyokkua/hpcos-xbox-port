@@ -286,6 +286,8 @@ void hpcos_cuts_pass_end(int hidden)
     loaders = MEM32(BOOT_LOADER) != BOOT_LOADER_IDLE || MEM32(LEVEL_LOADER) != 0u;   /* read under the guest lock */
     if (xbox_cs_held() > 0) {        /* a guest lock the worker may need: no waits (not seen at Swap) */
         late("its waits (a guest lock held)", xbox_cs_held());
+        if (s_apu_lock)              /* the lock's clock still moves one pass (no wait) */
+            mcpx_apu_ff_advance(PASS_US);
         last = now_us();
         return;
     }
@@ -321,9 +323,11 @@ void hpcos_cuts_pass_end(int hidden)
  * is drawn at another world step (owner2 left its recording at tick 5097 of its second level only on a busy Mac, and
  * at tick 5098 with HPCOS_STALL=5070:500, 2026-12-21). With HPCOS_APU_LOCK (on by default with the load sync, so in
  * every seeded run; =0 off) the APU's clock follows the game's presents from the first level start to the end of the
- * run, as in the skip: each present (a main-loop pass, shown or hidden, a loading screen's or a movie's) moves it on
- * one console frame and waits until the APU has produced it (1 s at most; no wait while the caller holds a guest lock,
- * the APU's thread may need it). A sound then lasts as many passes in every run. Normal play is unchanged. */
+ * run, as in the skip: each main-loop pass's end (shown or hidden; the loading screen is drawn by these passes too)
+ * moves it on one console frame and waits until the APU has produced it (1 s at most; no wait while the caller holds a
+ * guest lock, the APU's thread may need it). A sound then lasts as many passes in every run. A movie (the player
+ * 0x18D40) presents through the video overlay, not Swap, and its decoder waits for its sound: while one plays the APU
+ * is back on the wall clock, and on the passes again from its end. Normal play is unchanged. */
 static int apu_lock_wanted(void)
 {
     static int on = -1;
@@ -345,11 +349,26 @@ void hpcos_apu_lock_start(void)
     fprintf(stderr, "[sync] the APU on the game's presents from world step %u\n", MEM32(WORLD_STEPS));
 }
 
+static int s_apu_movie;   /* a movie plays: the lock is off */
+
+void hpcos_apu_movie(int playing)
+{
+    if (!s_apu_lock || s_k.ff || s_apu_movie == playing)
+        return;
+    s_apu_movie = playing;
+    if (playing)
+        mcpx_apu_ff_stop();
+    else
+        apu_clock_start();
+    fprintf(stderr, "[sync] the APU %s at world step %u (a movie)\n", playing ? "on the wall clock" : "on the presents again",
+            MEM32(WORLD_STEPS));
+}
+
 void hpcos_apu_present(void)
 {
     uint64_t t0;
     int depth;
-    if (!s_apu_lock)
+    if (!s_apu_lock || s_apu_movie)
         return;
     mcpx_apu_ff_advance(PASS_US);
     if (xbox_cs_held() > 0) {        /* a guest lock the APU's thread may need: no wait (it catches up at the next) */

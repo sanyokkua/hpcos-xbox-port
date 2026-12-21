@@ -69,8 +69,6 @@ void sub_00134D70(void)
     sub_00134D70_gen();
     if (main_loop)
         hpcos_cuts_pass_end(0);
-    else
-        hpcos_apu_present();   /* proof runs: a loading screen's or a movie's present moves the APU too (tweaks.c) */
 }
 
 /* The level state machine (thiscall: the machine, state [+0x24]): its level init (state 3) is a level start. */
@@ -312,7 +310,9 @@ void sub_00018D40(void)
         esp += 4;
         return;
     }
+    hpcos_apu_movie(1);   /* proof runs: the APU back on the wall clock while a movie plays (tweaks.c) */
     sub_00018D40_gen();
+    hpcos_apu_movie(0);
 }
 
 /* ---- the settings menu's pause (pause.c) ------------------------------------------------------------------------- */
