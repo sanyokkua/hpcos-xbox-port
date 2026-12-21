@@ -781,6 +781,41 @@ Its points: the clear-latch switch (above, diagnostic only), the KeTickCount wra
 of the GPU DPC wait (up to 500 ms) with Skip Cutscenes' 200 ms draw switch under heavy load (not seen in any log;
 rec-ffskip identical; left as is).
 
+## 3s. Stutter fixes from the HP1 port (2026-12-21, 0.2.1 unreleased)
+
+**Taken:** hp1-xbox-port main 3442544 (its PORTING 3s), the 10 code commits on fc3c90a; every file they touch was
+identical to HP1 fc3c90a here, so they apply as they are: the OHCI ISR's DPC runs when the ISR returns
+(`xbox_DpcQueueKick`); the OHCI thread makes a pass at once when the driver fills the control or bulk list or
+acknowledges a done list, retries a held-back interrupt after 1 ms, and owes the periodic list per tick; the
+NtSetEvent hand-off waits for the event's satisfied-wait count (`w32_event_wakes`), taken inside SetEvent; thread
+cancellation is turned off only around the guest lock's wait; the dispatcher's summary clock is read every 256th call;
+`RECOMP_HITCH_PROF=<file>` (dev, off) and `tools/hitch_report.py`. The lifter is unchanged: the re-lift is
+byte-identical to 3r's.
+
+**Proof:** ctest 28/28, lifter tests 670/670, Python 148 OK (6 skipped; `test_hitch_report` new),
+`tests/shared_neutral.sh` ok. owner2 IDENTICAL (13,993 ticks; five runs of this build); owner1 identical up to tick 3856
+and differs at 3857 as v0.2.0 does, identical to v0.2.0's replay over all 3,937 lines both wrote.
+
+**Frame times** (game lock held, `RECOMP_FRAME_CSV`, the first 300 flips left out, M1 Pro):
+
+| Recording, runs alternated | v0.2.0 | branch |
+|---|---|---|
+| rec3, 14,227 ticks of play (Burrow), 2 + 2 | frames over 33.4 ms 16, 15; of 100 ms or more 5, 5; p95 / p99 / p99.9 17.6 / 18.0 / 33.4 ms | 12, 12; 5, 4; 16.9 / 17.9 / 33.3 ms |
+| owner2, 13,993 ticks, Skip Cutscenes on, 2 + 3 | of 50 ms or more 258, 255; of 100 ms or more 140, 130 | 259, 258, 256; 142, 142, 138 |
+
+Every run identical to its recording. Time in frames of 50 ms or more: rec3 1.5 s in all four (the level load); the game
+thread 13.7-14.0% of a core in both builds (HP1 went from 14 to 10%; not here). CoS had no stutter of HP1's size to
+remove in these recordings: the gain is a slightly shorter tail (p95 -0.7 ms, a quarter fewer frames over 33.4 ms).
+
+owner2 shows nothing either way: its long frames are Skip Cutscenes' hidden passes (the hitch profile's game thread
+waits in `hpcos_cuts_pass_end` and the front end's `SleepEx`), which are long by design. CoS has no rumble wait like
+HP1's 0x167A00 in these recordings.
+
+**Seen once, v0.2.0, not this change:** one of the v0.2.0 replays of owner2 (`RECOMP_FPS_LOG=1`) crashed 14 s in, in
+the front end before the first level: a guest pointer 0xC5982190 read in sub_00039970 on the game thread (main
+loop sub_0010E624 > sub_000130F0 > ... ; the EA music stream `strlndlb.mpf` was being opened just before). In 7
+other v0.2.0 runs and 21 branch runs it did not happen. Cause not found.
+
 ## 4. Port features (0.2.0)
 
 - **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.

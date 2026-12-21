@@ -13,6 +13,9 @@
     pad-replay loader for recordings).
 - The guest's millisecond clock no longer stays at 0 for up to a minute when the game starts in the last minute
   before the Mac's 49.7-day clock wrap (found while porting the fixes above).
+- Stutter fixes from the Sorcerer's Stone port (PORTING 3s): pad reports and their completion run at once instead
+  of at the next tick or vblank, the event hand-off no longer spins, less overhead per kernel call. In this game the
+  picture was already smooth in the tested places: slightly fewer late frames (a quarter fewer over 33 ms).
 - The game plays exactly as on 0.2.0: the owner's recordings and the seeded test recordings replay the same way.
 
 ## 0.2.0 (2026-12-20)
