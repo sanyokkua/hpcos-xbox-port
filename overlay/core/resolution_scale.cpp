@@ -55,15 +55,24 @@ std::string scale_name(int pct) {
   return s + "x";
 }
 
+int scaled_px(int base, int pct) { return (int)(((long long)base * pct + 50) / 100); }
+
+int render_width(int base_w, int pct, int aspect_w, int aspect_h, int square) {
+  if (!square || aspect_w <= 0 || aspect_h <= 0) return scaled_px(base_w, pct);
+  // the renderer's factor (nv2a_post_surface_dims): shape / (4:3), halved for a base already 1280 wide (2x across)
+  long long num_ = (long long)base_w * pct * aspect_w * 3, den = 100LL * aspect_h * 4 * (base_w >= 1280 ? 2 : 1);
+  return (int)((2 * num_ + den) / (2 * den));               // to the nearest pixel, as the renderer rounds
+}
+
 namespace {
-std::string size_text(int base_w, int base_h, int pct) {
-  return num(base_w * pct / 100) + "×" + num(base_h * pct / 100);
+std::string size_text(int base_w, int base_h, int pct, int aspect_w, int aspect_h, int square) {
+  return num(render_width(base_w, pct, aspect_w, aspect_h, square)) + "×" + num(scaled_px(base_h, pct));
 }
 // The 0-based step whose render height first reaches the lines, the last one if none does; -1 when unknown.
 int recommended_step(int base_h, int lines, const int *steps, int n) {
   if (base_h <= 0 || lines <= 0 || n < 1) return -1;
   for (int i = 0; i < n; i++) {
-    if (base_h * steps[i] / 100 >= lines) return i;
+    if (scaled_px(base_h, steps[i]) >= lines) return i;
   }
   return n - 1;
 }
@@ -74,13 +83,14 @@ std::vector<int> whole_steps(int max_scale) {
 }
 }  // namespace
 
-std::string scale_step_text_pct(int base_w, int base_h, int pct) {
-  return scale_name(pct) + " = " + size_text(base_w, base_h, pct) + " (" + resolution_tier(base_h * pct / 100) + ")";
+std::string scale_step_text_pct(int base_w, int base_h, int pct, int aspect_w, int aspect_h, int square) {
+  return scale_name(pct) + " = " + size_text(base_w, base_h, pct, aspect_w, aspect_h, square) + " (" +
+         resolution_tier(scaled_px(base_h, pct)) + ")";
 }
 
-std::string scale_choice_label_pct(int base_w, int base_h, int pct) {
-  std::string tier = resolution_tier_short(base_h * pct / 100);
-  return scale_name(pct) + "  " + size_text(base_w, base_h, pct) + (tier.empty() ? "" : "  " + tier);
+std::string scale_choice_label_pct(int base_w, int base_h, int pct, int aspect_w, int aspect_h, int square) {
+  std::string tier = resolution_tier_short(scaled_px(base_h, pct));
+  return scale_name(pct) + "  " + size_text(base_w, base_h, pct, aspect_w, aspect_h, square) + (tier.empty() ? "" : "  " + tier);
 }
 
 int default_scale_step(int base_h, const int *steps, int n, int fallback, int disp_w, int disp_h, int aspect_w,
@@ -92,8 +102,8 @@ int default_scale_step(int base_h, const int *steps, int n, int fallback, int di
 }
 
 std::string scale_help_steps(int base_w, int base_h, int pct, const int *steps, int n, int disp_w, int disp_h,
-                             int aspect_w, int aspect_h, int smooth_cap_pct) {
-  std::string s = scale_step_text_pct(base_w, base_h, pct) + ".";
+                             int aspect_w, int aspect_h, int smooth_cap_pct, int smooth_fps, int square) {
+  std::string s = scale_step_text_pct(base_w, base_h, pct, aspect_w, aspect_h, square) + ".";
   int lines = picture_lines(disp_w, disp_h, aspect_w, aspect_h);
   int at = recommended_step(base_h, lines, steps, n);
   if (at < 0) return s + " The display size is unknown, so no step is marked as best.";
@@ -103,16 +113,17 @@ std::string scale_help_steps(int base_w, int base_h, int pct, const int *steps, 
     for (int i = 0; i < n; i++) if (steps[i] <= smooth_cap_pct) cap = steps[i];
     smooth_cap_pct = cap;
   }
-  std::string fills = base_h * best / 100 >= lines ? "the smallest step that fills its " + num(lines) + " lines."
+  std::string fills = scaled_px(base_h, best) >= lines ? "the smallest step that fills its " + num(lines) + " lines."
                                                    : "the highest step; the display has more lines.";
   std::string disp = "this display (" + num(disp_w) + "×" + num(disp_h) + " pixels)";
-  if (smooth_cap_pct > 0 && best > smooth_cap_pct) {        // the display wants more than the game keeps at 60 fps
+  if (smooth_cap_pct > 0 && best > smooth_cap_pct) {        // the display wants more than the game keeps smooth
+    std::string smooth = "smooth " + num(smooth_fps > 0 ? smooth_fps : 60) + " fps";
     std::string cap = scale_name(smooth_cap_pct);
     std::string need = disp + " would need " + scale_name(best) +
-                       (base_h * best / 100 >= lines ? " to fill its " : ", the highest step, for its ") + num(lines) +
+                       (scaled_px(base_h, best) >= lines ? " to fill its " : ", the highest step, for its ") + num(lines) +
                        " lines, which drops frames in the busiest scenes.";
-    if (pct == smooth_cap_pct) return s + " This is the best step for smooth 60 fps: " + need;
-    s += " Best for smooth 60 fps: " + cap + "; " + need;
+    if (pct == smooth_cap_pct) return s + " This is the best step for " + smooth + ": " + need;
+    s += " Best for " + smooth + ": " + cap + "; " + need;
     if (pct > smooth_cap_pct) s += " Steps above " + cap + " can drop frames there.";
     return s;
   }
@@ -122,10 +133,12 @@ std::string scale_help_steps(int base_w, int base_h, int pct, const int *steps, 
   return s;
 }
 
-std::string scale_step_text(int base_w, int base_h, int scale) { return scale_step_text_pct(base_w, base_h, scale * 100); }
+std::string scale_step_text(int base_w, int base_h, int scale, int aspect_w, int aspect_h, int square) {
+  return scale_step_text_pct(base_w, base_h, scale * 100, aspect_w, aspect_h, square);
+}
 
-std::string scale_choice_label(int base_w, int base_h, int scale) {
-  return scale_choice_label_pct(base_w, base_h, scale * 100);
+std::string scale_choice_label(int base_w, int base_h, int scale, int aspect_w, int aspect_h, int square) {
+  return scale_choice_label_pct(base_w, base_h, scale * 100, aspect_w, aspect_h, square);
 }
 
 int default_scale_choice(int base_h, int max_scale, int fallback, int disp_w, int disp_h, int aspect_w, int aspect_h,
@@ -137,10 +150,10 @@ int default_scale_choice(int base_h, int max_scale, int fallback, int disp_w, in
 }
 
 std::string scale_help(int base_w, int base_h, int scale, int max_scale, int disp_w, int disp_h, int aspect_w,
-                       int aspect_h, int smooth_cap) {
+                       int aspect_h, int smooth_cap, int square) {
   std::vector<int> v = whole_steps(max_scale);
   return scale_help_steps(base_w, base_h, scale * 100, v.data(), (int)v.size(), disp_w, disp_h, aspect_w, aspect_h,
-                          smooth_cap * 100);
+                          smooth_cap * 100, 60, square);
 }
 
 }  // namespace ov

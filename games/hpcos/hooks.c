@@ -169,10 +169,11 @@ extern void sub_00112E20_gen(void);   /* hook a callback to a request */
 void sub_00112E20(void)
 {
     uint32_t ret = MEM32(esp), h = MEM32(esp + 4), cb = MEM32(esp + 8);
-    hpcos_fc_callback_out(cb);       /* before: the hook calls the callback at once when the read is done */
+    hpcos_fc_callback_out(h, cb);    /* before: the hook calls the callback at once when the read is done */
     sub_00112E20_gen();
     if (hpcos_fc_trace()) fprintf(stderr, "[fc] t%ld hook(%08X,%08X) from %08X -> %08X\n", sl_race_steps(), h, cb, ret, eax);
     hpcos_fc_hooked();
+    hpcos_fc_loader_sync(h, cb);     /* proof runs: a loader's callback has run before the pass goes on */
 }
 
 extern void sub_00114EB0_gen(void);   /* called at the top of the worker's loop (return 0x1125DE), before its lock */
@@ -196,7 +197,8 @@ void sub_00114A10(void)
     esp += 4;                               /* our own return */
 }
 
-/* The other status polls end the hold too; in proof runs the read status poll waits for its read (filecache.c). */
+/* The other status polls end the hold too; in proof runs the read status poll and the stream poll wait for their reads
+ * (filecache.c). */
 #define FC_POLL_TRACE(name) \
     if (hpcos_fc_trace() > 1) fprintf(stderr, "[fc] t%ld " name "(%08X) from %08X -> %08X\n", sl_race_steps(), a0, ret, eax)
 extern void sub_001129D0_gen(void);
@@ -230,8 +232,16 @@ extern void sub_001138B0_gen(void);
 void sub_001138B0(void)
 {
     uint32_t ret = MEM32(esp), a0 = MEM32(esp + 4);
+    int n = 0, how;
     hpcos_fc_moves_on();
     sub_001138B0_gen();
+    how = hpcos_stream_sync(a0);     /* proof runs: as a quiet run sees it (filecache.c) */
+    if (how == HPCOS_STREAM_FIRST)
+        eax = 0;                     /* the poll has no side effect: it reports again at the next one */
+    while (how == HPCOS_STREAM_WAIT && eax == 0 && hpcos_sync_wait(n++, "stream read")) {
+        esp -= 4; MEM32(esp) = ret;
+        sub_001138B0_gen();
+    }
     if (eax == 0)
         hpcos_cuts_loading();
     FC_POLL_TRACE("stream");
@@ -241,29 +251,29 @@ void sub_001138B0(void)
  * 0x112BA0): the boot loader's state [0x1BE8C8] and the level loader's [0x436F2C]. Written out one by one: the lifter
  * finds overrides by their definitions. Each counts its callback in after it ran (filecache.c hpcos_fc_pending). */
 extern void sub_000163E0_gen(void);
-void sub_000163E0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 4, 0, 0x00436F60u); else sub_000163E0_gen(); hpcos_fc_callback_in(); }
+void sub_000163E0(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 4, 0, 0x00436F60u); else sub_000163E0_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_00016410_gen(void);
-void sub_00016410(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 1, 0x00436F40u, 0); else sub_00016410_gen(); hpcos_fc_callback_in(); }
+void sub_00016410(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 1, 0x00436F40u, 0); else sub_00016410_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_00016440_gen(void);
-void sub_00016440(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 5, 0, 0); else sub_00016440_gen(); hpcos_fc_callback_in(); }
+void sub_00016440(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 5, 0, 0); else sub_00016440_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_00016460_gen(void);
-void sub_00016460(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 9, 0, 0x00436F60u); else sub_00016460_gen(); hpcos_fc_callback_in(); }
+void sub_00016460(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 9, 0, 0x00436F60u); else sub_00016460_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_00016490_gen(void);
-void sub_00016490(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 7, 0x00436F44u, 0); else sub_00016490_gen(); hpcos_fc_callback_in(); }
+void sub_00016490(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 7, 0x00436F44u, 0); else sub_00016490_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_000164C0_gen(void);
-void sub_000164C0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 8, 0, 0); else sub_000164C0_gen(); hpcos_fc_callback_in(); }
+void sub_000164C0(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x001BE8C8u, 8, 0, 0); else sub_000164C0_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_000164E0_gen(void);
-void sub_000164E0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 12, 0x00436F58u, 0); else sub_000164E0_gen(); hpcos_fc_callback_in(); }
+void sub_000164E0(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 12, 0x00436F58u, 0); else sub_000164E0_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_00016510_gen(void);
-void sub_00016510(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 15, 0, 0); else sub_00016510_gen(); hpcos_fc_callback_in(); }
+void sub_00016510(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 15, 0, 0); else sub_00016510_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_00016530_gen(void);
-void sub_00016530(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 20, 0, 0); else sub_00016530_gen(); hpcos_fc_callback_in(); }
+void sub_00016530(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 20, 0, 0); else sub_00016530_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_00016550_gen(void);
-void sub_00016550(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 19, 0, 0); else sub_00016550_gen(); hpcos_fc_callback_in(); }
+void sub_00016550(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 19, 0, 0); else sub_00016550_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_00016570_gen(void);
-void sub_00016570(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 17, 0x00436F5Cu, 0); else sub_00016570_gen(); hpcos_fc_callback_in(); }
+void sub_00016570(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 17, 0x00436F5Cu, 0); else sub_00016570_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 extern void sub_000165A0_gen(void);
-void sub_000165A0(void) { if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 18, 0, 0); else sub_000165A0_gen(); hpcos_fc_callback_in(); }
+void sub_000165A0(void) { uint32_t id = MEM32(esp + 4); if (hpcos_loader_order_on()) hpcos_loader_cb(0x00436F2Cu, 18, 0, 0); else sub_000165A0_gen(); hpcos_fc_callback_in(); hpcos_fc_loader_in(id); }
 
 /* ---- saves ------------------------------------------------------------------------------------------------------- */
 
