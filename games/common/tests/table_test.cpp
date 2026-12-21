@@ -103,7 +103,7 @@ int main() {
   // 3x 4x..8x; MacBook Pro 16" 3456x2234: 5x; a 1080p monitor: 2.5x), no higher than the game's smooth-60 cap
   // (game.cmake GAME_SCALE_SMOOTH_MAX), at 2x when the display is unknown, and a saved choice is kept.
   if (std::string(OVERLAY_PREFIX) == "HPCOS") {
-    CHECK(GAME_SCALE_SMOOTH_MAX == 8);                     // measured: every step held 60 fps (settings-audit 6)
+    CHECK(GAME_SCALE_SMOOTH_MAX == 7);                     // measured (settings-audit 6)
     const int cap = GAME_SCALE_SMOOTH_MAX * 100;
     auto capped = [cap](int pct) { return std::to_string(cap > 0 && pct > cap ? cap : pct); };
     const OverlayRow *rs = find("Resolution Scale");
