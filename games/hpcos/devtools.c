@@ -19,6 +19,8 @@
  *                           <dir>/<n>_pre.bin and <n>_post.bin: the registers, the x87 state and guest memory (main
  *                           RAM from 0x10000, then the 64 MB contiguous window at 0x80000000).
  *   HPCOS_PEEK="addr:f|x|d,..." up to 16 guest words (hex address; float, hex, signed) every 60 passes ("[peek]").
+ *   HPCOS_RAND_TRACE=<file> every draw of the Eurocom pair (0x351F0 'a' / 0x35230 'b'): world step, return address,
+ *                           thread (0 the first to draw), a after it. Diff two runs' files to find the draw that moved.
  *   HPCOS_MEMSNAP=<dir>     .data 0x18E680..0x54EDB0 to <dir>/s<pass>.bin every 120 passes (diff the snapshots of
  *                           two game states to find a state word). */
 #define RECOMP_GENERATED_CODE 1   /* the register names (eax, esp, ...) */
@@ -266,4 +268,22 @@ void hpcos_harry_update_post(void)
         diff_capture("post");
         s_diff_now = 0;
     }
+}
+
+/* ---- HPCOS_RAND_TRACE: the Eurocom pair's draws ---------------------------------------------------------------- */
+#include <pthread.h>
+void hpcos_rand_trace(int which, uint32_t ret)
+{
+    static FILE *f;
+    static int on = -1;
+    static pthread_t main_t;
+    static int main_known;
+    if (on < 0) {
+        const char *e = getenv("HPCOS_RAND_TRACE");
+        on = e && *e && (f = fopen(e, "w")) != NULL;
+    }
+    if (!on) return;
+    if (!main_known) { main_t = pthread_self(); main_known = 1; }
+    fprintf(f, "w%u %c %06X t%d %08X\n", MEM32(0x0051D12Cu), which ? 'b' : 'a', ret,
+            pthread_equal(pthread_self(), main_t) ? 0 : 1, MEM32(0x001E15A8u));
 }

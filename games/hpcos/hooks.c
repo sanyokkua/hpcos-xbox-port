@@ -405,9 +405,9 @@ void sub_000F2960(void) { int was = hpcos_view_logic_begin("the screen-to-world 
 /* The two random generators (the Eurocom pair 0x351F0 / 0x35230, the C runtime's rand 0x127747): draws made inside
  * the pass are counted (HPCOS_VIEW_LOG); a wide-only draw's Eurocom draws are taken back (view.c). */
 extern void sub_000351F0_gen(void);
-void sub_000351F0(void) { hpcos_view_rng(MEM32(esp), 0); sub_000351F0_gen(); }
+void sub_000351F0(void) { uint32_t r = MEM32(esp); hpcos_view_rng(r, 0); sub_000351F0_gen(); hpcos_rand_trace(0, r); }
 extern void sub_00035230_gen(void);
-void sub_00035230(void) { hpcos_view_rng(MEM32(esp), 0); sub_00035230_gen(); }
+void sub_00035230(void) { uint32_t r = MEM32(esp); hpcos_view_rng(r, 0); sub_00035230_gen(); hpcos_rand_trace(1, r); }
 extern void sub_00127747_gen(void);
 void sub_00127747(void) { hpcos_view_rng(MEM32(esp), 1); sub_00127747_gen(); }
 
