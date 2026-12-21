@@ -1105,7 +1105,10 @@ hooks one of its callbacks, the game thread waits until that request's callback 
 open requests by handle, `HpcosLoaderSet`, so a late callback of an earlier request cannot end the wait). Both wait
 as the status poll does: 1 ms steps with the guest lock released, 1.5 s at most (logged), never while the game thread
 holds a guest lock. Normal play is unchanged (the waits need the load sync, which needs `HPCOS_SEED`); the poll's
-answer is the game's there.
+answer is the game's there. **Review** (Codex gpt-6.2-sol, high, read-only): the first version (e3bc66f) waited
+only after a poll that said 0, so a stream already done at its first poll would be seen a step early, and it counted
+loader callbacks, so a late callback of an earlier request could end a later wait: both fixed (60074b6, a second
+review found nothing more).
 
 **Proof** (`tools/record_play.sh --replay`, `cp -c` copies of the recordings, this branch; load averages are the
 Mac's, other sessions ran games and builds at the same time):
@@ -1134,7 +1137,7 @@ lifter tests (679 passed); Python tests (158, 6 skipped); `installer/test.sh` (1
 `tools/switchaudit.py` (2 short tables, both in alias copies, as before); stubcheck 0 real stubs; a 75-s smoke with its
 frame dumps looked at (the Burrow yard, the house through the trees, the cutscene with "Beds empty! No note! Car
 gone!"). DMG 0.2.1 (`tools/make_dmg.sh`, `tests/dmg_no_game_code.sh` PASS: 349 files against 2,821 disc files).
-**Fresh install** (headless, throwaway HOME): done; two starts of the installed app with nothing changed, both at 5x
+**Fresh install** (headless, throwaway HOME; the DMG of 68da154 and again the final one of 5dac787): done; two starts of the installed app with nothing changed, both at 5x
 on the 16" MacBook Pro's display, leave settings.ini with only its title line. **Upgrade from the released 0.2.0**
 (its own DMG and installer, a 0.2.0 run with Gamma Modern and 4x set, the owner1 session's saves put in, 319 files):
 Rebuild refused while the 0.2.0 game ran ("Quit Harry Potter Chamber of Secrets first (it is running), then press Try
