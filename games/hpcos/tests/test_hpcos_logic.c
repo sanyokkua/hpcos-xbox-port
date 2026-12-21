@@ -148,6 +148,9 @@ int main(void)
     CHECK(!hpcos_cut_present(1, 1000));
     CHECK(!hpcos_cut_present(5, HPCOS_CUT_PRESENT_US - 1));
     CHECK(hpcos_cut_present(5, HPCOS_CUT_PRESENT_US));
+    /* the APU on the game's presents: with the load sync (proof runs) unless HPCOS_APU_LOCK=0; =1 forces it */
+    CHECK(hpcos_apu_lock_on(NULL, 1) && hpcos_apu_lock_on("", 1) && hpcos_apu_lock_on("1", 1));
+    CHECK(!hpcos_apu_lock_on(NULL, 0) && !hpcos_apu_lock_on("0", 1) && hpcos_apu_lock_on("1", 0));
     /* Hor+: a horizontal half-angle widened by the picture's factor keeps its sign; tan grows by the factor */
     {
         float h = 0.6067f, w = (16.0f / 9.0f) / (4.0f / 3.0f);

@@ -262,4 +262,10 @@ static inline int hpcos_cut_present(unsigned long pass, uint64_t us_since_presen
 {
     return pass == 0 || us_since_present >= HPCOS_CUT_PRESENT_US;
 }
+
+/* The APU on the game's presents (tweaks.c): HPCOS_APU_LOCK "0" off, "1" on, else with the load sync (proof runs). */
+static inline int hpcos_apu_lock_on(const char *env, int sync_loads)
+{
+    return env && *env ? *env != '0' : sync_loads;
+}
 #endif

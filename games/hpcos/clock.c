@@ -129,6 +129,7 @@ void hpcos_level_state(uint32_t machine)
         fprintf(stderr, "[lock] level %u init (world step %u)\n", level, MEM32(WORLD_STEPS));
     sl_race_start();
     sl_race_load();
+    hpcos_apu_lock_start();   /* proof runs (tweaks.c) */
 }
 
 void hpcos_present_probe(void)

@@ -119,11 +119,13 @@ static void state(HpcosCutState *s)
     s->choice = s_choice;
 }
 
-static void started(void)
+static int s_apu_lock;   /* the APU is on the game's presents for the rest of the run (proof runs, from the first level) */
+
+/* The APU's clock on ours from now (its blocks counted from here), before the first pass on it. */
+static void apu_clock_start(void)
 {
     uint64_t t0 = now_us();
     int depth;
-    xa2_set_mute(1);                 /* before the switch: no block of the skip is heard */
     mcpx_apu_ff_start();
     depth = xbox_gil_suspend();
     while (!mcpx_apu_ff_ready() && now_us() - t0 < 100000u) {   /* its blocks on our clock before the first pass */
@@ -133,6 +135,13 @@ static void started(void)
     xbox_gil_resume(depth);
     if (!mcpx_apu_ff_ready())
         late("the APU's start", 0);
+}
+
+static void started(void)
+{
+    xa2_set_mute(1);                 /* before the switch: no block of the skip is heard */
+    if (!s_apu_lock)                 /* with the lock the APU is on the passes already */
+        apu_clock_start();
     s_passes = 0;
     s_t0 = now_us();
     s_shown = 0;
@@ -145,7 +154,8 @@ static void started(void)
 static void stopped(void)
 {
     double s = (now_us() - s_t0) / 1e6;
-    mcpx_apu_ff_stop();
+    if (!s_apu_lock)
+        mcpx_apu_ff_stop();
     xa2_set_mute(0);
     if (cut_log())
         fprintf(stderr, "[cutscene] back to normal at world step %u: %lu passes in %.2f s (%.0f a second)\n",
@@ -262,6 +272,10 @@ void hpcos_cuts_pass_end(int hidden)
     int loading = s_loading, loaders, depth;
     s_loading = 0;
     if (!s_k.ff) {
+        if (s_apu_lock) {
+            hpcos_apu_present();
+            t = now_us();
+        }
         last = t;
         return;
     }
@@ -298,4 +312,57 @@ void hpcos_cuts_pass_end(int hidden)
         late("the APU", (long)mcpx_apu_ff_behind_us());
     xbox_gil_resume(depth);
     last = now_us();
+}
+
+/* ---- the APU on the game's presents (proof runs) ----
+ * Out of the skip the APU runs on the wall clock, and the game reads it: its sound emitters (0x415A0) poll their
+ * sounds' end (0x1D230) once a pass and then draw their next sound from the random pair. When the host is slow (other
+ * programs running, a stall) the passes fall behind the wall clock, the sounds end some passes earlier, and the pair
+ * is drawn at another world step (owner2 left its recording at tick 5097 of its second level only on a busy Mac, and
+ * at tick 5098 with HPCOS_STALL=5070:500, 2026-12-21). With HPCOS_APU_LOCK (on by default with the load sync, so in
+ * every seeded run; =0 off) the APU's clock follows the game's presents from the first level start to the end of the
+ * run, as in the skip: each present (a main-loop pass, shown or hidden, a loading screen's or a movie's) moves it on
+ * one console frame and waits until the APU has produced it (1 s at most; no wait while the caller holds a guest lock,
+ * the APU's thread may need it). A sound then lasts as many passes in every run. Normal play is unchanged. */
+static int apu_lock_wanted(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        on = hpcos_apu_lock_on(getenv("HPCOS_APU_LOCK"), hpcos_sync_loads_on());
+        if (on)
+            fprintf(stderr, "[sync] the APU follows the game's presents from the first level start (replays run the same)\n");
+    }
+    return on;
+}
+
+void hpcos_apu_lock_start(void)
+{
+    if (s_apu_lock || !apu_lock_wanted())
+        return;
+    if (!s_k.ff)                     /* in a skip the APU is on the passes already */
+        apu_clock_start();
+    s_apu_lock = 1;
+    fprintf(stderr, "[sync] the APU on the game's presents from world step %u\n", MEM32(WORLD_STEPS));
+}
+
+void hpcos_apu_present(void)
+{
+    uint64_t t0;
+    int depth;
+    if (!s_apu_lock)
+        return;
+    mcpx_apu_ff_advance(PASS_US);
+    if (xbox_cs_held() > 0) {        /* a guest lock the APU's thread may need: no wait (it catches up at the next) */
+        late("its APU wait (a guest lock held)", xbox_cs_held());
+        return;
+    }
+    t0 = now_us();
+    depth = xbox_gil_suspend();
+    while (mcpx_apu_ff_behind_us() >= 0 && now_us() - t0 < 1000000u) {
+        struct timespec d = { 0, 50000L };
+        nanosleep(&d, NULL);
+    }
+    xbox_gil_resume(depth);
+    if (mcpx_apu_ff_behind_us() >= 0)
+        late("the APU", (long)mcpx_apu_ff_behind_us());
 }

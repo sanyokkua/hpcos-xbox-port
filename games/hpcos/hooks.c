@@ -69,6 +69,8 @@ void sub_00134D70(void)
     sub_00134D70_gen();
     if (main_loop)
         hpcos_cuts_pass_end(0);
+    else
+        hpcos_apu_present();   /* proof runs: a loading screen's or a movie's present moves the APU too (tweaks.c) */
 }
 
 /* The level state machine (thiscall: the machine, state [+0x24]): its level init (state 3) is a level start. */
@@ -445,4 +447,3 @@ recomp_func_t recomp_lookup_manual(uint32_t va)
     (void)va;
     return (recomp_func_t)0;
 }
-
