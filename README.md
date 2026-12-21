@@ -153,6 +153,8 @@ To remove the game, open the installer and choose **Remove**.
   bars, and the scroll menus (inventory, TO DO, maps) stay in the 4:3 middle, as on the Xbox.
 - **Skip Cutscenes** replays the same way every time from 0.2.0's latest build on (a recording with a skipped cutscene
   replays identically). The owner's first play-test recording, made before that fix, replays only to its third minute.
+  Under heavy load (other games running on the same Mac) the owner's second recording can still leave its path in the
+  second level (seen 2026-12-21 on 0.2.0's build too; PORTING 3t); this concerns test replays, not play.
 - **A rare crash at the title screen**, seen once in about 30 test runs (2026-12-21, on 0.2.0's build); cause not
   found yet. Start the game again if it happens.
 - **No reverb.** The stand-in for the Xbox's sound chip runs no effect programs; this affects every port on this engine.

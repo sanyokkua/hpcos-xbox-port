@@ -816,6 +816,90 @@ the front end before the first level: a guest pointer 0xC5982190 read in sub_000
 loop sub_0010E624 > sub_000130F0 > ... ; the EA music stream `strlndlb.mpf` was being opened just before). In 7
 other v0.2.0 runs and 21 branch runs it did not happen. Cause not found.
 
+## 3t. Guest registers in one thread-local block, from the HP1 port (2026-12-21, 0.2.1 unreleased)
+
+**Taken:** hp1-xbox-port main (its PORTING 3t), the code commits 1abacd5, 8902b9c, 7cabae0, applied as they are
+(`git am`; engine/ was identical to HP1 3442544). The lifted code's registers (g_eax .. g_edi, ebp, x87 stack and status,
+DF, the flags handed across a call, xmm0-7, mm0-7, the fs base) were about 40 separate `__thread` variables, each reached
+on macOS through its own `_tlv_get_addr` call. They are now fields of one `RecompCpu` per thread
+(`engine/xboxrecomp/templates/runtime/recomp_cpu.h`), the old names macros for its fields; a lifted function that keeps
+registers in C locals `#undef`s the names after `RECOMP_PREEMPT();` and defines them back before its closing brace.
+`tools/build_release.sh` lifts again when the lift's `recomp_types.h` / `recomp_cpu.h` are not the engine's.
+`games/hpcos` declares none of the names (no `extern RECOMP_TLS ... g_*`; its only thread-local is the file cache's own).
+
+Also taken, so engine/ stays equal to HP1 main: 99a8132 (step-lock helpers for a title's loading screens; CoS does not
+call them), 332205b (the NtSetEvent hand-off's counts hold a reference on the event), bf8186a (the semaphore span check
+caps the tiled window at the size the view is mapped), 8afd526 (a signed cube texture records its signed channels).
+
+**Found here (Codex review) and fixed:** a lift stopped half way (after the new headers, before the C chunks) passed
+the re-lift check, and its old chunks would not compile against the new headers. `engine/tools/regen.sh` now removes
+`recomp_dispatch.c`, the lifter's last file, before it lifts, so an unfinished lift is lifted again. A relative
+`GAME_XBE` failed in `regen.sh` (it runs from the toolkit's folder); `build_release.sh` makes it absolute. Checked: with
+the dispatch file removed and a relative `GAME_XBE`, `build_release.sh` lifted again; lift and binary byte-identical.
+
+**Lift:** a fresh lift is byte-identical to main's fresh lift (75710b1, same day) once the 66,104 added `#undef` /
+`#define g_*` lines are taken out, apart from the copied `recomp_types.h` and the new `recomp_cpu.h`. Audits as before:
+stubcheck 3 stubs, 0 real code; the same `if (_flags` sites. `blr` in the binary 43,087 -> 8,235, binary 10.7 -> 9.0 MB.
+
+**Tests:** lifter 670 -> 674, ctest 28/28, Python 148 OK (6 skipped), `tests/shared_neutral.sh` ok,
+`tools/publish_check.sh` PASS.
+
+**Replays** (throwaway HOME, `RECOMP_NO_DIALOG=1`, `cp -c` copies of the recordings; the final branch build unless
+marked "first build", which lacked only the four commits above):
+
+| Recording | main 75710b1 | branch |
+|---|---|---|
+| rec3 at 1x (`HPCOS_SCALE=100`, 14,227 ticks) | IDENTICAL (2 runs + 3 timing runs) | IDENTICAL (1 + first build 1 + 3 timing runs) |
+| rec-ffskip (10,014, Skip Cutscenes) | IDENTICAL (2) | IDENTICAL (1 + first build 1) |
+| owner1 (221,794, Skip Cutscenes) | identical up to tick 3856, differs at 3857 (2) | the same, same values (1 + first build 1); identical to main's replay over all 3,923 lines both wrote |
+| owner2 (13,993, 3 level starts) | IDENTICAL once; 3 runs split at line 5870 (second level, tick 5097, `eu` only) | IDENTICAL (1 + first build 1); first build split the same way twice |
+
+owner2 splits only under load and in both builds: every split run (main 3, first build 2) was started while other
+sessions ran three or four games on the same Mac (load 10-16), and all split at the same line with the same value; the
+split runs of main and the branch are identical to each other past it. The quiet runs were identical. So a host-timed
+path still reaches the game state in that level with Skip Cutscenes on (pre-existing, not this change; cause not
+looked for; HP1 found one of this kind in a loading screen inside a level, its PORTING 3u).
+
+**Shots** (`HPCOS_SHOT_STEPS`, FPS counter corner left out, pixel compare): rec3 every 500 steps: 27 of 28 identical;
+rec-ffskip every 500: 14 of 20, owner1 every 200 to 3800: 4-7 of 16-19, owner2 every 250 per level: 23-25 of 55. Every
+differing shot is a letterboxed cutscene frame, and every one that main reached twice differs between two main runs as
+well, except two. owner1 400 differs in 961 pixels between the two branch runs too (run-to-run). The same moment of
+the Burrow's opening cutscene (rec3 2500, owner2 s2 2750) shows the camera a little further on in both branch runs of
+each recording, identical between the branch runs. The step log (game state) is identical
+there; the branch passes 4 more front-end frames before the first level (829 against 825 at the level start, constant
+after it), and a cutscene's camera is drawn at a host-timed point of the step (3r). Not proven further.
+
+**Frame times** (game lock held, rec3 at 1x, `RECOMP_FRAME_CSV`, all flips including the boot, M1 Pro, main and the
+branch alternated, every run identical):
+
+| | main 75710b1 (2 runs) | branch (2 runs) |
+|---|---|---|
+| frames over 33.4 ms | 16, 14 | 14, 13 |
+| frames of 50 ms or more / 100 ms or more | 8, 8 / 7, 7 | 6, 7 / 6, 7 |
+| time in frames of 50 ms or more | 2.9, 2.8 s | 2.8, 2.8 s |
+| boot frames (flips 51-55) | 783 + 502, 783 + 501 ms | 784 + 502, 783 + 518 ms |
+| level start (the load) | 950, 917 ms | 933, 933 ms |
+| p95 / p99 / p99.9 | 16.9 / 17.8-17.9 / 33.4-33.5 ms | 16.9 / 17.9 / 33.3-33.4 ms |
+| seconds with fewer than 24 world steps | 0 of 237 | 0 of 236-237 |
+| game thread, % of a core | 9.6, 9.4 | 7.3, 7.4 |
+
+One more run each with `RECOMP_HITCH_PROF` (not in the table): in the game thread's busy samples of the frames of 100 ms
+or more, `_tlv_get_addr` 233 of 457 on main (51%; 102 from lifted code), 153 of 465 on the branch (33%; 19 from lifted
+code, the rest the runtime's own thread-locals on the kernel-call path: `GetCurrentThreadId`, `kernel_thunk_dispatch`,
+the kernel depth, the IRQL, the guest lock).
+
+What changed for the player: the game thread needs about a quarter less CPU; the frame times are the same. CoS has no
+boot wait like HP1's 600 ms frame: its long boot frames (783 and 500 ms) and the level-start load (about 930 ms) are
+waits (the game thread sleeps in `KeDelayExecutionThread` during the load), not register access.
+
+**Review** (Codex gpt-6.2-sol, high, read-only): no register-macro collisions in the game's code, the hooks' wrappers
+correct, every new thread starts with the block's initial values. Its two build findings are fixed above. It also
+noted a pre-existing path: a guest worker thread that cannot get a TIB of its own runs on the main thread's (an
+allocation failure; not seen; left as is).
+
+Not done: the runtime's own thread-locals on the kernel-call path; the 4x and 8x settings (only 1x was timed). Not
+built here: the Windows-only kernel tests and the conformance harness the HP1 commits touch.
+
 ## 4. Port features (0.2.0)
 
 - **Settings menu:** the porting kit's overlay; rows and their proof in `docs/settings-audit.md`.

@@ -16,6 +16,13 @@
 - Stutter fixes from the Sorcerer's Stone port (PORTING 3s): pad reports and their completion run at once instead
   of at the next tick or vblank, the event hand-off no longer spins, less overhead per kernel call. In this game the
   picture was already smooth in the tested places: slightly fewer late frames (a quarter fewer over 33 ms).
+- Faster recompiled code (from the Sorcerer's Stone port, PORTING 3t): the game's CPU registers are kept in one
+  block per thread instead of some 40 separate thread variables, so each recompiled function looks them up once
+  instead of about eight times. The game thread needs about a quarter less CPU; frame times are unchanged (PORTING 3t).
+- Shared fixes from the Sorcerer's Stone port's review: the event hand-off keeps the event alive while it waits, a
+  bounds check on the GPU's semaphore, signed cube textures.
+- Build: a lift that was stopped half way is lifted again instead of being built, and `GAME_XBE` may be a path
+  relative to the repository.
 - The game plays exactly as on 0.2.0: the owner's recordings and the seeded test recordings replay the same way.
 
 ## 0.2.0 (2026-12-20)
