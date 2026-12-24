@@ -728,7 +728,7 @@ Reviewed by Codex (gpt-6.2-sol, high): no issues.
 The same executor runs HP1, FlatOut, NFSU and NFSU2 (identical `send_raw` and `nv2a_attr_box`); the change is a
 speed-up there too and changes nothing they draw.
 
-## 3r. Shared fixes from the HP1 port: lake, leak, code audit (2026-12-21, 0.2.1 unreleased)
+## 3r. Shared fixes from the HP1 port: lake, leak, code audit (2026-12-21, 0.2.1)
 
 **Taken:** hp1-xbox-port main fc3c90a (its PORTING 3p, 3q, 3r), one commit here per HP1 commit, without HP1's game
 files and docs. Before them every shared file here (engine/, overlay/) was byte-identical to HP1's copy (HP1 had
@@ -781,7 +781,7 @@ Its points: the clear-latch switch (above, diagnostic only), the KeTickCount wra
 of the GPU DPC wait (up to 500 ms) with Skip Cutscenes' 200 ms draw switch under heavy load (not seen in any log;
 rec-ffskip identical; left as is).
 
-## 3s. Stutter fixes from the HP1 port (2026-12-21, 0.2.1 unreleased)
+## 3s. Stutter fixes from the HP1 port (2026-12-21, 0.2.1)
 
 **Taken:** hp1-xbox-port main 3442544 (its PORTING 3s), the 10 code commits on fc3c90a; every file they touch was
 identical to HP1 fc3c90a here, so they apply as they are: the OHCI ISR's DPC runs when the ISR returns
@@ -816,7 +816,7 @@ the front end before the first level: a guest pointer 0xC5982190 read in sub_000
 loop sub_0010E624 > sub_000130F0 > ... ; the EA music stream `strlndlb.mpf` was being opened just before). In 7
 other v0.2.0 runs and 21 branch runs it did not happen. Cause not found.
 
-## 3t. Guest registers in one thread-local block, from the HP1 port (2026-12-21, 0.2.1 unreleased)
+## 3t. Guest registers in one thread-local block, from the HP1 port (2026-12-21, 0.2.1)
 
 **Taken:** hp1-xbox-port main (its PORTING 3t), the code commits 1abacd5, 8902b9c, 7cabae0, applied as they are
 (`git am`; engine/ was identical to HP1 3442544). The lifted code's registers (g_eax .. g_edi, ebp, x87 stack and status,
@@ -900,7 +900,7 @@ allocation failure; not seen; left as is).
 Not done: the runtime's own thread-locals on the kernel-call path; the 4x and 8x settings (only 1x was timed). Not
 built here: the Windows-only kernel tests and the conformance harness the HP1 commits touch.
 
-## 3u. A replay that left its recording only on a busy Mac: the APU's wall clock (2026-12-21, 0.2.1 unreleased)
+## 3u. A replay that left its recording only on a busy Mac: the APU's wall clock (2026-12-21, 0.2.1)
 
 **Symptom.** owner2 (13,993 ticks, 3 level starts) replayed identically on a quiet Mac, but every replay started while
 other sessions ran three or four games (load 10-16) split at step-log line 5870 (level 26, tick 5097), only the
@@ -968,7 +968,7 @@ when the pass goes on, so a sound's end is tied to the passes by the produced bl
 a start that times out (100 ms) still turns the lock on (logged). No issue found in the guest-lock hand-off or in
 Skip Cutscenes' ownership of the clock.
 
-## 3v. Overlay from the HP1 port: the pointer, the first-run scale, tier names (2026-12-21, 0.2.1 unreleased)
+## 3v. Overlay from the HP1 port: the pointer, the first-run scale, tier names (2026-12-21, 0.2.1)
 
 **Taken:** hp1-xbox-port main's overlay polish (its PORTING 3v): 2e9010b (pointer) and 9926b80 (tier names) as they
 are (`git am`; overlay/ and the Mac host were identical to HP1's before them); 62f3d3a and 86384b7 (first-run step,
@@ -1024,7 +1024,7 @@ kept, Reset all with Picture 16:9 at start gives Screen's 2.5x on 1600×1200, 7x
 build (at its own 2x, and at 8x, 5x and 2x in the timing runs); a 75-s smoke at the new default (5x, full screen)
 with its frame dumps looked at (the Burrow, its cutscene with subtitles); the Resolution Scale shot in the README.
 
-## 3w. Engine review fixes from the HP1 port (2026-12-21, 0.2.1 unreleased)
+## 3w. Engine review fixes from the HP1 port (2026-12-21, 0.2.1)
 
 hp1-xbox-port's engine review (its PORTING 3w, range 39ef497..13068b2), moved with `git am -3`. The shared engine was
 identical to HP1's 39ef497 before (`diff -r engine`), so every commit applied as it is; after them `engine/` is
@@ -1042,7 +1042,7 @@ byte-identical to HP1's 13068b2.
 | A note for signed channels read unsigned (a9b5d0b) | taken; no such line in any run below |
 | #DE logged, not delivered | as HP1 (no change); no `[DIV]` line in any run below |
 
-## 3x. Shared overlay and installer fixes from the HP1 port (2026-12-21, 0.2.1 unreleased)
+## 3x. Shared overlay and installer fixes from the HP1 port (2026-12-21, 0.2.1)
 
 hp1-xbox-port's UX fixes (its PORTING 3x, range 13068b2..f35becf), moved with `git am -3 --exclude='games/*'`; the game
 side written here. After them `overlay/`, `installer/`, `engine/src/apple/` and the shared tests are HP1's f35becf
@@ -1074,7 +1074,7 @@ except the two points below.
   (3ee53ae): a write that fails after the backup is retried by the next install, then done once (test, this game's
   key).
 
-## 3y. The last replay split under load: loads that finished on host time (2026-12-21, 0.2.1 unreleased)
+## 3y. The last replay split under load: loads that finished on host time (2026-12-21, 0.2.1)
 
 **Symptom.** After the APU lock (3u) one rec3 replay at 8x on a busy Mac (load 6-9) left its recording at tick 1601:
 camera mode 7 against 0 and the Eurocom pair different (3v). Tick 1601 is the first step of the Burrow's second
@@ -1273,6 +1273,41 @@ Found:
   Eurocom generators differs while Harry and rand() agree. The fast-forward's passes per flip are host-timed; in work
   (Skip Cutscenes must be deterministic before recordings made with it on can be replayed).
 
+## 8. The porting kit's shared code (2026-12-23 and 24, 0.2.2)
+
+`engine/`, `overlay/`, `installer/`, `mac/`, `tools/`, `tests/` and `games/common/` are now a byte-identical copy of the
+porting kit's `shared/` (`kit.lock` names the kit commit, `tools/kit_check.py` checks it; 93 files the kit does not have
+were removed: unused parts of the vendored toolkit, the NFS Underground 2 bench tools). Of this repo's own content in
+shared files only game names differed; the game-neutral kit reads them from `games/hpcos/game.json`. Moved into
+`games/hpcos/`: the settings-table checks, the 0.1.x upgrade (`installer/`, run by the shared install script), its
+tests, and `tools/difftest.py`.
+
+Changes for this game:
+- **Lifter:** 2 functions differ from 0.2.1's lift (`in al, dx` now reads the port); all other lifted code is the same.
+- **Enter** is A only (it was A and Start). `games/hpcos/tests/game_table_checks.inc` checks that no key drives two
+  buttons. A and Start presses alone both get from the title into the first level.
+- **Sound after a skip:** the fast-forward filled the output queue with silence faster than it plays, so all later
+  sound came late. `xa2_pause(0)` at the end of the skip empties it. Measured (256-frame units, one real-time run
+  through the opening cutscenes): 4-7 before the skip; after it 28-32 without the call, 5-8 with it.
+- **Picture:** the shape now travels with its frame (shared). This game's front-end 4:3 switch runs just before the
+  step lock's frame end, so it needed no change. Picture changed in play and on the title: 1.547, 4:3 (1.333) and back.
+
+Replays of the owner's recordings, 0.2.1 and this tree, same Mac, every world step compared with the recording:
+
+| Recording | World steps | 0.2.1 | This tree |
+|---|---|---|---|
+| rec3 (the owner's play) | 14,227 | identical | identical |
+| owner2 (three levels, from a save) | 13,993 | identical | identical |
+| rec-ffskip (Skip Cutscenes) | 10,014 | identical | identical |
+
+Pictures: the title screen is byte-identical to 0.2.1's. In-level pictures at a given step are not, because the shared
+picture tool now takes the frame of that step's Swap, where 0.2.1 took whatever the renderer had in flight: this tree's
+picture at step N is byte-identical to 0.2.1's at step N+2 (rec3, steps 596-602, `RECOMP_SHOT_PRESENTED=0`; two runs of
+0.2.1 give identical pictures). So the renderer, with its per-draw shader specialisation, draws the same pixels there.
+
+A real 0.2.1 `settings.ini` (written by the released build's menu) and a real save folder (334 files) are byte-identical
+after the install script's Finish step, and the new build reads that file.
+
 ## Pitfalls (each cost a run)
 
 - **A seed inside an instruction** cuts a function in two; its switch cases become fake functions without their tables. Run
@@ -1290,3 +1325,13 @@ Found:
   (`HPCOS_WARP=30:0`).
 - **SDL from two threads.** sdl2-compat's pad list (`SDL_NumJoysticks`) has no lock. Only the thread that pumps SDL's events
   may open, close or enumerate pads; other threads read open ones.
+
+**Final kit (6abe594, 2026-12-24):** the guest heap's order no longer depends on the host scheduler, idle sound voices
+take turns, and the movie clock is shared. The three replays above are identical on this build too.
+
+**A movie after a slowdown** (`hpcos_field_status`, `games/common/movie_clock.h`, on D3DDevice_GetDisplayFieldStatus
+0x133790; one caller, the XMV library). The library times sound by the real-time clock and pictures by D3D's vblank
+count, and our vblank drops late ticks. Measured on the intro `hpengx.xmv` (the own game stopped 12 ms of every 32 ms for
+15 s, sound captured 95 s, two runs each): before, the movie was still playing 101 s after its start (normally 73 s)
+with 39 gaps in the sound, 71 s together; after, it ends at 73 s with one 0.1 s gap, as a run with no slowdown does.
+Proof runs (`HPCOS_SEED`) keep D3D's count.

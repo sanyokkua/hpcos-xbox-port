@@ -40,6 +40,7 @@
 #include "hpcos_logic.h"
 
 void xa2_set_mute(int on);   /* apu_xaudio2.h */
+void xa2_pause(int on);      /* 0: the output runs, with its queue emptied */
 int xbox_nv2a_pb_idle(void);                 /* kernel/xbox_memory_layout.h */
 extern volatile int nv2a_pb_skip_draws;
 void mcpx_apu_ff_start(void);                /* apu/apu.h */
@@ -156,6 +157,7 @@ static void stopped(void)
     double s = (now_us() - s_t0) / 1e6;
     if (!s_apu_lock)
         mcpx_apu_ff_stop();
+    xa2_pause(0);   /* the skip filled the queue with silence faster than it plays: kept, all later sound is ~0.1 s late */
     xa2_set_mute(0);
     if (cut_log())
         fprintf(stderr, "[cutscene] back to normal at world step %u: %lu passes in %.2f s (%.0f a second)\n",

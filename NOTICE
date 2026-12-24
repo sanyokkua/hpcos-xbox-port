@@ -7,7 +7,8 @@ published by the Free Software Foundation, either version 3 of the License, or (
 The shared code (engine/, overlay/, installer/, mac/, tools/, tests/) is the one of this project's Harry Potter and the
 Sorcerer's Stone port (https://github.com/sanyokkua/hp1-xbox-port) 0.2.0, copied on 2026-12-19, which took it from the
 FlatOut port (https://github.com/sanyokkua/flatout-xbox-port), which took it from the NFS Underground port
-(https://github.com/sanyokkua/nfsu-xbox-port) on 2026-12-16; the credits below come with it. That engine is built on nfsu1-sw by antoxa2584x (Anton Artemov,
+(https://github.com/sanyokkua/nfsu-xbox-port) on 2026-12-16; the credits below come with it. Since 2026-12-23 these folders are taken from the porting kit
+(https://github.com/sanyokkua/porting-kit, shared/; kit.lock names the version). That engine is built on nfsu1-sw by antoxa2584x (Anton Artemov,
 https://github.com/antoxa2584x/nfsu1-sw): the way the game is statically recompiled, and the lifter and runtime fixes in
 engine/xboxrecomp that came with it. Everything for Chamber of Secrets (games/hpcos, the lifter, renderer and runtime fixes made for it in 2026-12) and for
 the ports above (engine/src/common, engine/src/xdk) was written for these projects from facts about the games and is MIT

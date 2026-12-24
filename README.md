@@ -3,7 +3,7 @@
 *Harry Potter and the Chamber of Secrets* (Eurocom / Electronic Arts, 2002), the original Xbox version, running natively on Apple
 Silicon Macs.
 
-**Version 0.2.1.** Experimental, worked on when time allows; **not actively supported**. You need your own disc image;
+**Version 0.2.2.** Experimental, worked on when time allows; **not actively supported**. You need your own disc image;
 this repository holds no game code or data.
 
 ## What it is
@@ -81,7 +81,7 @@ never). The keys can be changed in the settings menu (Controls):
 | Q / E | White / Black | |
 | Z / X | left / right trigger | |
 | Tab | Back | |
-| P, Enter | Start | pause |
+| P | Start | pause |
 | I J K L | right stick | the camera |
 
 What White, Black, the triggers and Back do in the game has not been checked yet; the controls page of the settings menu says
@@ -161,6 +161,8 @@ To remove the game, open the installer and choose **Remove**.
 - **Skip Cutscenes** replays the same way every time from 0.2.0's latest build on (a recording with a skipped cutscene
   replays identically). The owner's first play-test recording, made before that fix, replays only to its third minute.
   Test replays no longer depend on how busy the Mac or how slow the disk is (0.2.1, PORTING 3u and 3y).
+- **Enter after an update:** a settings file written by 0.2.0 may still list Enter for Start; Controls > Reset keys
+  makes it A only.
 - **A rare crash at the title screen**, seen once in about 30 test runs (2026-12-21, on 0.2.0's build); cause not
   found yet. Start the game again if it happens.
 - **No reverb.** The stand-in for the Xbox's sound chip runs no effect programs; this affects every port on this engine.

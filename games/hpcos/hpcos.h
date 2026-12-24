@@ -42,6 +42,7 @@ void hpcos_cuts_pass_end(int hidden);
 void hpcos_cuts_loading(void);
 void hpcos_apu_lock_start(void);   /* proof runs: the APU on the game's presents from the first level start */
 void hpcos_apu_present(void);      /* a main-loop pass's end: the APU one console frame on */
+void hpcos_field_status(uint32_t status);   /* clock.c: the XMV movie library's vblank count and field */
 void hpcos_apu_movie(int playing); /* the movie player's start (1) and end (0): the lock off meanwhile */
 
 /* game addresses used by more than one file */

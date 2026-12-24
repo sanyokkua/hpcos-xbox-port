@@ -5,6 +5,7 @@
   "disc": "Harry Potter and the Chamber of Secrets (USA)",
   "prefix": "HPCOS",
   "bundle_id": "io.github.sanyokkua.hpcos",
+  "category": "public.app-category.adventure-games",
   "ready": true,
   "not_ready_message": "",
   "xbe": {
@@ -85,5 +86,6 @@
     "_USA"
   ],
   "copy_rest": true,
+  "data_files": ["*.geo", "*.gdt", "*.sdt", "*.snd", "*.asf", "*.mus", "*.mpf", "*.scc", "*.fat", "*.xbx", "*.fxm", "*.dbg"],
   "space_needed_mb": 2700
 }

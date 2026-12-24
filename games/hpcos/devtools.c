@@ -14,7 +14,7 @@
  *   HPCOS_POS_LOG=1         Harry's place ([[0x530408]+0xAC] +0x14/+0x18/+0x1C) twice a second ("[pos]").
  *   HPCOS_TP="x,z;x,z;..."  put Harry at those places (x +0x14, z +0x1C), one per 1.5 s, the first 20 s after a
  *                           warp (3 s into play without one). "[tp]" lines.
- *   HPCOS_DIFF_DIR=<dir> HPCOS_DIFF_AT="n1,n2,..."  differential test of the lifted code (tools/difftest.py):
+ *   HPCOS_DIFF_DIR=<dir> HPCOS_DIFF_AT="n1,n2,..."  differential test of the lifted code (games/hpcos/tools/difftest.py):
  *                           around Harry's n-th update call (0x53710, counted from his first one in a level) write
  *                           <dir>/<n>_pre.bin and <n>_post.bin: the registers, the x87 state and guest memory (main
  *                           RAM from 0x10000, then the 64 MB contiguous window at 0x80000000).

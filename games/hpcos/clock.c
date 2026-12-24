@@ -32,7 +32,9 @@
 #define RECOMP_GENERATED_CODE 1
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include "recomp_funcs.h"
+#include "../common/movie_clock.h"
 #include "common/steplock.h"
 #include "hpcos.h"
 #include "hpcos_logic.h"
@@ -139,4 +141,22 @@ void hpcos_present_probe(void)
         last = MEM32(PRESENT_WORD);
         fprintf(stderr, "[lock] the game's present interval [0x1407EC] = 0x%08X\n", last);
     }
+}
+
+/* The movie's vblank count and field (common/movie_clock.h), on the clock behind rdtsc. Proof runs (HPCOS_SEED) keep D3D's
+ * own, so recordings replay as before. */
+void hpcos_field_status(uint32_t status)
+{
+    static MovieClock movie;
+    static uint32_t last;
+    struct timespec t;
+    uint32_t v;
+    int first = !movie.started;
+    if (getenv("HPCOS_SEED"))
+        return;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    v = movie_clock_count(&movie, (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u, MEM32(status + 4));
+    MEM32(status) = movie_clock_field(MEM32(status), first ? v : last, v);
+    MEM32(status + 4) = v;
+    last = v;
 }

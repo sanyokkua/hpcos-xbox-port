@@ -325,6 +325,16 @@ void sub_00018D40(void)
     hpcos_apu_movie(0);
 }
 
+/* D3D GetDisplayFieldStatus (stdcall: D3DFIELD_STATUS*; +0 Field, +4 VBlankCount), called only by the XMV movie
+ * library: its pictures are due by the vblank count (hpcos_field_status). */
+extern void sub_00133790_gen(void);
+void sub_00133790(void)
+{
+    uint32_t status = MEM32(esp + 4);
+    sub_00133790_gen();
+    hpcos_field_status(status);
+}
+
 /* ---- the settings menu's pause (pause.c) ------------------------------------------------------------------------- */
 
 /* ---- Picture 16:9 / Screen (view.c) ------------------------------------------------------------------------------ */

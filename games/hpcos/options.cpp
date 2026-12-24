@@ -173,6 +173,7 @@ static void hpcos_paths(OverlayPaths *out) {
 static const OverlayGameInfo g_info = {"Harry Potter Chamber of Secrets", "Xbox", OV_PAD_XBOX, hpcos_paths, 0};
 
 // Default keys by pad position. What each button does is checked in the running game (docs/settings-audit.md).
+// Enter is A only: with Start on it too, one press would select and pause.
 static const OverlayControl g_controls[] = {
   {XB_A, "Select", "Space|Return|Keypad Enter", nullptr},
   {XB_B, "Back", "Escape|Backspace", nullptr},
@@ -182,7 +183,7 @@ static const OverlayControl g_controls[] = {
   {XB_BLACK, "Not checked yet", "E", nullptr},
   {XB_L, "Not checked yet", "Z", nullptr},
   {XB_R, "Not checked yet", "X", nullptr},
-  {XB_START, "Pause menu", "P|Return|Keypad Enter", nullptr},
+  {XB_START, "Pause menu", "P", nullptr},
   {XB_BACK, "Not checked yet", "Tab", nullptr},
   {XB_UP, "Menus", "Up", nullptr},
   {XB_DOWN, "Menus", "Down", nullptr},
