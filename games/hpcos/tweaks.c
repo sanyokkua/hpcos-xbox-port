@@ -322,7 +322,7 @@ void hpcos_cuts_pass_end(int hidden)
  * Out of the skip the APU runs on the wall clock, and the game reads it: its sound emitters (0x415A0) poll their
  * sounds' end (0x1D230) once a pass and then draw their next sound from the random pair. When the host is slow (other
  * programs running, a stall) the passes fall behind the wall clock, the sounds end some passes earlier, and the pair
- * is drawn at another world step (owner2 left its recording at tick 5097 of its second level only on a busy Mac, and
+ * is drawn at another world step (play2 left its recording at tick 5097 of its second level only on a busy Mac, and
  * at tick 5098 with HPCOS_STALL=5070:500, 2026-12-21). With HPCOS_APU_LOCK (on by default with the load sync, so in
  * every seeded run; =0 off) the APU's clock follows the game's presents from the first level start to the end of the
  * run, as in the skip: each main-loop pass's end (shown or hidden; the loading screen is drawn by these passes too)

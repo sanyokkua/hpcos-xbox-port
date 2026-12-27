@@ -5,7 +5,7 @@
  *
  *   HPCOS_WARP=<level>[:start]  once Harry is in play (camera mode 0, his entity exists) for 3 s, load that level with
  *                           the pause menu's debug level selector's call 0x4AD50(level) and set the start point
- *                           ([0x527DFC] word, [0x1EF704]). Levels: the table at 0x1E3DE8 (see docs/PORTING.md 3h:
+ *                           ([0x527DFC] word, [0x1EF704]). Levels: the table at 0x1E3DE8 (see docs/PORTING-hpcos.md 3h:
  *                           0 The Burrow, 4 Borgin & Burkes, 5 Diagon Alley, 8 Leaky Cauldron, 12 Whomping Willow,
  *                           30 Gryffindor Common Room). A warp without a start point (-1) can drop Harry outside
  *                           every room. Once per run.

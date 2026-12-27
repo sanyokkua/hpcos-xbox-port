@@ -6,7 +6,13 @@
   "original": {
     "region": "USA",
     "serial": "0x4541000E",
-    "sha1": "3ab0ba95f24da09b278cf99f4db6c1eb5c0f64b0"
+    "sha1": "3ab0ba95f24da09b278cf99f4db6c1eb5c0f64b0",
+    "files": [
+      {
+        "name": "default.xbe",
+        "sha1": "dd881f2c786464046f705bbe21f222e847d970ce"
+      }
+    ]
   },
   "project": "Harry Potter Chamber of Secrets for Mac",
   "status": "playable",
@@ -14,7 +20,7 @@
     "macOS"
   ],
   "toolchain": "Xboxrecomp",
-  "approach": "Static recompilation of the Xbox x86 code to C (xboxrecomp), Metal renderer and Mac host, Xbox step lock for the game's speed. Shares its engine, settings menu and installer with the Sorcerer's Stone and FlatOut ports",
+  "approach": "Static recompilation of the Xbox x86 code to C, Metal renderer",
   "maintainers": [
     {
       "name": "sanyokkua",
@@ -31,5 +37,5 @@
       "url": "https://github.com/sp00nznet/xboxrecomp"
     }
   ],
-  "notes": "macOS on Apple Silicon, USA disc only; built on the player's Mac from their own disc image. Moved to the porting kit: new installer (upgrades 0.1.x installs), settings menu with the game's own pause, Picture 4:3 / 16:9 / Screen (Hor+, game logic unchanged), Skip Logo Movies and Skip Cutscenes (both off by default), step lock at the Xbox's 59.94 Hz with seeded replays identical at every setting. 0.2.0 was played by the owner from the Burrow to the flying lesson. GPL-3.0-or-later (docs/PORTING.md)."
+  "notes": "macOS on Apple Silicon, USA disc only. Played from the Burrow through Diagon Alley to the first flying lesson; the later chapters are untested."
 }

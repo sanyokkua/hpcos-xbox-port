@@ -3,7 +3,7 @@
 //
 // Harry Potter and the Chamber of Secrets: its part of games/common/tests/table_test.cpp.
 
-// Picture defaults to Screen: this game's Hor+ is proven to leave the game as at 4:3 (docs/PORTING.md).
+// Picture defaults to Screen: this game's Hor+ is proven to leave the game as at 4:3 (docs/PORTING-hpcos.md).
 static const char *const kPictureDefault = "screen";
 
 static void game_table_checks(const OverlayRow *) {
@@ -29,7 +29,7 @@ static void game_table_checks(const OverlayRow *) {
       CHECK(enter == (controls[i].console_control == XB_A));
     }
   }
-  CHECK(find("Effects"));
+  CHECK(find("Bloom"));
   // Resolution Scale starts at the best step for the display the game opens on (CoS: 480 lines, steps 1x 1.5x 2x 2.5x
   // 3x 4x..8x; MacBook Pro 16" 3456x2234: 5x; a 1080p monitor: 2.5x), no higher than the game's smooth-60 cap
   // (game.cmake GAME_SCALE_SMOOTH_MAX), at 2x when the display is unknown, and a saved choice is kept.

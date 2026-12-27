@@ -26,7 +26,7 @@
  * half-angles for the call (0x34950). When only the wide view sees an entity, the draw's writes that the stock game
  * would not have made are put back after the draw: the stamp, 0x31E20's flags at +0xE8, +0x114, +0x117, and the
  * Eurocom random pair (the draw runs the entity's own callback, which can draw from it; no such draw was seen). The
- * step-log replay at 4:3, 16:9, 16:10 and Screen gave the same game (docs/PORTING.md, "Picture").
+ * step-log replay at 4:3, 16:9, 16:10 and Screen gave the same game (docs/PORTING-hpcos.md, "Picture").
  *
  * 2D. All 2D quads go through 0x1A360 into one batch (quads of four 0x1C-byte vertices at 0x4A0D78, count
  * [0x4BCDF4]) in a 640x480 space, drawn by 0x1A630 once a frame. Each quad is marked when it is queued: the HUD

@@ -5,9 +5,9 @@
 // porting-kit docs/settings-overlay.md). The rows that act on the shared renderer, host and audio use the apply
 // functions and value lists of games/common/engine_rows.inc, with this game's own help text where the shared text
 // names racing things; Resolution Scale names its sizes from the game's measured base (below); Picture (view.c).
-// Every row is proven in docs/settings-audit.md. No Detail Distance row: the game has no distance table for detail
+// Every row is proven in docs/settings-audit-hpcos.md. No Detail Distance row: the game has no distance table for detail
 // (its rooms and portals and the camera's far plane decide what is drawn). No LFE row: the game sends nothing there
-// (docs/settings-audit.md). Square Pixels stays on (the renderer's default, no row): the 640 columns become 853 at
+// (docs/settings-audit-hpcos.md). Square Pixels stays on (the renderer's default, no row): the 640 columns become 853 at
 // 16:9 instead of being stretched.
 #include <cstdlib>
 #include <string>
@@ -54,7 +54,7 @@ static void vibration_apply(int choice, int) { xbox_pad_set_vibration(choice); }
 static void skip_cutscenes_apply(int choice, int) { hpcos_skip_cutscenes = choice; }
 
 // ---- Resolution Scale ----
-// The base is the game's own 3D size, measured in the running game at 1x (docs/settings-audit.md): the colour surface
+// The base is the game's own 3D size, measured in the running game at 1x (docs/settings-audit-hpcos.md): the colour surface
 // is 640x480 (pitch 2560), the whole picture, shown 4:3. The steps are the shared ones (1.5x and 2.5x too); each
 // choice names its size and tier, and "What you will see" the chosen step's size and tier and the best step for the
 // display (overlay/core/resolution_scale.cpp).
@@ -85,7 +85,7 @@ static OverlayRow g_rows[] = {
    "Each step costs more graphics power; busy scenes and slower Macs may drop frames. Steps above the best one only "
    "smooth edges. Movies keep their own size.",
    k_hpcos_scale, N_SCALE, 2 /* the display's best step: overlay_game_rows */, 0, 0, "HPCOS_SCALE", k_scale_v, apply_scale, 0, 0, 0, 0, scale_row_update},
-  {OV_GRAPHICS, 0, "Picture",
+  {OV_GRAPHICS, 0, "Aspect Ratio",
    "Chooses the shape of the picture. 4:3 is the Xbox's own; 16:9 and Screen show more of the world at the sides.",
    "16:9 and Screen widen the view in play, in cutscenes and behind the menus (the height stays as on the Xbox). In "
    "play the HUD moves to the screen's edges; menus, the pause, subtitles and movies keep their 4:3 shape in the "
@@ -113,16 +113,18 @@ static OverlayRow g_rows[] = {
    "easier to see. Warm is yellower and darker.",
    "Movies and menus change too.",
    k_gamma, COUNT(k_gamma), 0, 0, 0, "RECOMP_GAMMA", k_gamma_v, apply_gamma, 0, 0, 0, 0, 0},
-  {OV_GRAPHICS, 0, "Effects",
+  {OV_GRAPHICS, 0, "Bloom",
    "Bloom adds a soft glow around bright things: the sky, lamps, windows and spells.",
    "A soft haze round bright light; a scene with no bright light hardly changes. The HUD, the menus and the movies do "
    "not change.",
    "Costs a little speed, mostly at big scales.",
    k_fx, COUNT(k_fx), 0, 0, 0, "RECOMP_EFFECTS", k_fx_v, apply_fx, 0, 0, 0, 0, 0},
+  ROWS_LOOK
   {OV_SOUND, 0, "Master Volume",
    "Sets how loud the whole game is.", "Music, speech and sound effects all change together, movies too.",
    "None. The game's own volume options still work on top.",
    k_pct, COUNT(k_pct), 10, 0, 0, "RECOMP_VOLUME", k_pct_v, apply_volume, 0, 0, 0, 0, 0},
+  ROW_MUTE
   {OV_CONTROLS, 0, "Vibration",
    "Lets the game rumble your controller.",
    "You feel the pad shake when the game asks for it, as on the Xbox.",
@@ -172,7 +174,7 @@ static void hpcos_paths(OverlayPaths *out) {
 }
 static const OverlayGameInfo g_info = {"Harry Potter Chamber of Secrets", "Xbox", OV_PAD_XBOX, hpcos_paths, 0};
 
-// Default keys by pad position. What each button does is checked in the running game (docs/settings-audit.md).
+// Default keys by pad position. What each button does is checked in the running game (docs/settings-audit-hpcos.md).
 // Enter is A only: with Start on it too, one press would select and pause.
 static const OverlayControl g_controls[] = {
   {XB_A, "Select", "Space|Return|Keypad Enter", nullptr},
@@ -196,7 +198,7 @@ static const OverlayControl g_controls[] = {
 };
 
 static const char *const g_about[] = {
-  "Built on xboxrecomp (sp00nz, MIT), parts of xemu (LGPL-2.1) and nfsu1-sw (antoxa2584x). Full credits: the README.",
+  "Built on xboxrecomp (sp00nz, MIT), with the sound chip of xemu (LGPL-2.1). Full credits: the README.",
   "Not affiliated with Eurocom, Electronic Arts, Warner Bros. or Microsoft. Build " PORT_COMMIT ", macOS arm64, Metal.",
   nullptr,
 };
